@@ -25,6 +25,7 @@ window.BB = window.BB || {};
     tierGiant: 5,         // giant mode
     tierChaos: 10,        // armageddon: meteor storm + quake
     hypeGoal: 60,         // chat messages needed to fill the hype meter
+    bubbles: 1,           // 1 = blobs talk: speech bubbles + players' chat shown above their blob
   };
 
   const params = new URLSearchParams(location.search);

@@ -78,7 +78,7 @@
   // ---------------- blobs ----------------
   function makeBlob(user, display, color, isBot, sub) {
     const n = G.blobs.length;
-    const baseR = clamp(30 - n * 0.12, 16, 30);
+    const baseR = clamp(44 - n * 0.25, 20, 44); // big enough to read faces on stream, shrinks for crowds
     const s = randomTileSpot();
     return {
       user, name: display.slice(0, 16), color: pickColor(user, color), isBot: !!isBot, sub: !!sub,
@@ -143,9 +143,8 @@
     const cmd = (word.length > 1 || first.startsWith('!')) ? CMDS[word] : null;
 
     if (m.mod && first === '!bb') return modCommand(words[1]);
-    if (!cmd) return;
-
     let b = G.byUser.get(m.user);
+    if (!cmd) { if (b && (b.alive || b.ghost)) BB.face.chat(b, m.text, m.id); return; } // blobs speak their owner's chat
     if (cmd === 'join') {
       if (b) { if (m.sub) b.sub = true; return; }
       if (G.state === 'lobby') join(m);
@@ -163,6 +162,7 @@
     const b = addBlob(m.user, m.display, m.color, false, m.sub);
     if (!b) return null;
     sfx.join(); syncBots();
+    BB.face.react(b, 'ecstatic', 1.2); BB.face.say(b, 'join', 0.8);
     const p = proj(b.x, b.y, 0);
     fx.text(p.x, 140, m.display + ' joined!', { size: 30, color: b.color, life: 1.2 });
     return b;
@@ -198,7 +198,7 @@
     b.vx = dx * spd; b.vy = dy * spd;
     const sdx = dx - dy; if (Math.abs(sdx) > 0.1) b.facing = Math.sign(sdx);
     b.attackT = 0.3; b.hitList.clear(); b.slamming = false;
-    b.sx = 1.45; b.sy = 0.7; sfx.dash();
+    b.sx = 1.45; b.sy = 0.7; sfx.dash(); BB.face.say(b, 'dash', 0.08);
     const p = proj(b.x, b.y, b.z + b.r * 0.4);
     fx.burst(p.x, p.y, 8, { color: '#ffffffaa', speed: 250, angle: Math.atan2(-(dx + dy) * 0.5, -(dx - dy)), spread: 1, size: 7, gravity: -100 });
   }
@@ -243,6 +243,7 @@
   function startSlam(b) {
     b.slamming = true; b.slamQueued = false; b.vz = -2000; b.vx *= 0.25; b.vy *= 0.25;
     b.attackT = 0.6; b.hitList.clear(); b.sx = 0.7; b.sy = 1.45; sfx.dash();
+    BB.face.say(b, 'slam', 0.25);
   }
   function boo(b) {
     if (!b.ghost || G.now - b.booT < 3) return;
@@ -301,6 +302,8 @@
       fx.ring(tp.x, tp.y, tgt.r * 2.4, '#7ff9ff', 0.4, 12);
       fx.burst(tp.x, tp.y, 24, { color: ['#7ff9ff', '#ffffff'], speed: 600, size: 6 });
       fx.text(tp.x, tp.y - tgt.r - 30, 'BLOCKED', { size: 30, color: '#7ff9ff' });
+      BB.face.react(tgt, 'smug', 1.2);
+      if (att.user) BB.face.react(att, 'shock', 0.6);
       if (att.vx !== undefined) { const dx = att.x - tgt.x, dy = att.y - tgt.y, d = Math.hypot(dx, dy) || 1; att.vx = dx / d * 500; att.vy = dy / d * 500; att.vz = 300; }
       return;
     }
@@ -319,6 +322,10 @@
     tgt.lastHitBy = att.user ? att : null; tgt.lastHitT = G.now;
 
     const big = kb > 1100;
+    // cartoon takes: eyes pop, body jiggles, someone yells
+    BB.face.react(tgt, big ? 'shock' : 'hurt', big ? 0.7 : 0.35, { jelly: big ? 0.7 : 0.4, pop: big });
+    BB.face.say(tgt, big ? 'bighit' : 'hit', big ? 0.6 : 0.2);
+    if (att.user) BB.face.react(att, big ? 'smug' : 'determined', big ? 1 : 0.4);
     fx.stop(Math.min(0.14, 0.035 + kb / 11000));
     fx.shake(Math.min(0.7, kb / 2600));
     const op = proj(ox, oy, tgt.z + tgt.r);
@@ -368,7 +375,14 @@
     if (G.state === 'lobby') { setTimeout(() => { if (G.state === 'lobby' && G.byUser.get(b.user) === b) { b.alive = true; spawnDrop(b); } }, 1200); return; }
 
     const killer = b.lastHitBy && G.now - b.lastHitT < 5 ? b.lastHitBy : null;
+    // the crowd reacts: nearby blobs laugh or gasp
+    for (const o of G.blobs) {
+      if (!o.alive || o === killer || Math.hypot(o.x - b.x, o.y - b.y) > 380 || Math.random() > 0.45) continue;
+      if (Math.random() < 0.6) { BB.face.react(o, 'laugh', 1.3); BB.face.say(o, 'laugh', 0.35); }
+      else BB.face.react(o, 'shock', 0.7, { pop: true });
+    }
     if (killer && killer !== b) {
+      BB.face.react(killer, 'smug', 2.2); BB.face.say(killer, 'smug', 0.75, true);
       killer.kos++;
       if (!killer.isBot) stat(killer.user, killer.name).kos++;
       killer.koTimes = killer.koTimes.filter(t => G.now - t < 4); killer.koTimes.push(G.now);
@@ -395,7 +409,10 @@
   function checkEnd(last) {
     if (G.state !== 'fight') return;
     const alive = G.blobs.filter(b => b.alive);
-    if (alive.length === 2 && !G.showdown && G.startCount > 2) { G.showdown = true; fx.shout('FINAL SHOWDOWN', { color: '#ff3b6b', sub: alive[0].name + '  vs  ' + alive[1].name, dur: 1.8 }); }
+    if (alive.length === 2 && !G.showdown && G.startCount > 2) {
+      G.showdown = true; fx.shout('FINAL SHOWDOWN', { color: '#ff3b6b', sub: alive[0].name + '  vs  ' + alive[1].name, dur: 1.8 });
+      for (const a of alive) { BB.face.react(a, 'determined', 2); BB.face.say(a, 'showdown', 1, true); }
+    }
     if (alive.length <= 1) {
       fx.slow(1.4, 0.2); fx.flash(0.5);
       G.state = 'ending'; G.timer = 1.6; G.winner = alive[0] || last;
@@ -418,13 +435,16 @@
           b.alive = true; b.ghost = false; spawnDrop(b, 700);
           b.shieldT = 4; effects.push('REVIVED!');
           fx.shout(b.name, { color: '#7dff8a', sub: 'IS BACK!', size: 110 });
-        } else if (b.alive) { b.shieldT = 12; b.dmg = 0; effects.push('SHIELD + HEAL'); sfx.shield(); }
+          BB.face.react(b, 'love', 2.5); BB.face.say(b, 'revive', 1, true);
+        } else if (b.alive) { b.shieldT = 12; b.dmg = 0; effects.push('SHIELD + HEAL'); sfx.shield(); BB.face.react(b, 'love', 2); }
       } else if (b.alive) { b.shieldT = Math.max(b.shieldT, 5); effects.push('SHIELD'); }
       if (dollars >= cfg.tierMeteor) {
         const n = clamp(3 + Math.floor(dollars - cfg.tierMeteor), 3, 12);
         meteorStrike(b, n); effects.push(n + ' METEORS');
       }
-      if (dollars >= cfg.tierGiant && b.alive) { b.giantT = 12; effects.push('GIANT MODE'); }
+      if (dollars >= cfg.tierGiant && b.alive) { b.giantT = 12; effects.push('GIANT MODE'); BB.face.react(b, 'ecstatic', 2); BB.face.say(b, 'giant', 1, true); }
+      // rivals panic when a donor powers up
+      if (dollars >= cfg.tierMeteor) for (const o of G.blobs) if (o.alive && o !== b && Math.random() < 0.5) BB.face.react(o, 'scared', 1.5);
       if (dollars >= cfg.tierChaos) { armageddon(b); effects.push('ARMAGEDDON'); }
       const p = b.alive ? sp(b) : { x: W / 2, y: 300 };
       fx.confetti(p.x, p.y, 50 + dollars * 6);
@@ -512,6 +532,8 @@
     G.state = 'fight'; G.timer = cfg.roundTime;
     fx.shout('BRAWL!', { color: '#ffd23f', size: 200, dur: 1, now: true });
     fx.shake(0.5); fx.flash(0.3); sfx.beep(true);
+    const pool = [...G.blobs].sort(() => Math.random() - 0.5).slice(0, 3);
+    for (const b of pool) BB.face.say(b, 'brawl', 1, true);
   }
 
   function finishRound() {
@@ -524,6 +546,7 @@
       saveStats();
       fx.confetti(W * 0.25, H, 120); fx.confetti(W * 0.75, H, 120); fx.confetti(W / 2, H * 0.7, 80);
       sfx.fanfare();
+      BB.face.say(w, 'win', 1, true);
     }
   }
 
@@ -562,6 +585,7 @@
         const k = G.nextRing++;
         for (const t of tiles) if (t.ring === k) breakTile(t, 2.2 + rand(0, 1.4));
         fx.shout('THE ARENA CRUMBLES', { color: '#ff9a3c', dur: 1.2, size: 90 });
+        for (const b of G.blobs) if (b.alive && Math.random() < 0.5) { BB.face.react(b, 'scared', 1.2, { pop: true }); BB.face.say(b, 'crumble', 0.25); }
         fx.shake(0.3);
       }
       if (G.timer <= 0) {
@@ -625,6 +649,8 @@
       b.hurtT -= dt; b.shieldT -= dt; b.giantT -= dt; b.attackT -= dt; b.hitstunT -= dt;
       const targetR = b.baseR * (b.giantT > 0 ? 2.1 : 1);
       b.r += (targetR - b.r) * Math.min(1, dt * 6);
+      BB.face.update(b, dt);
+      if (b.ghost && Math.random() < dt * 0.04) BB.face.say(b, 'ghost', 1);
 
       if (!b.alive) {
         if (b.ghost) { b.x += Math.sin(G.now * 0.7 + b.baseR * 7) * 30 * dt; b.y += Math.cos(G.now * 0.9 + b.x * 0.01) * 30 * dt; b.z += Math.sin(G.now * 2 + b.x) * 20 * dt; }
@@ -704,6 +730,7 @@
     if (b.slamming) { b.slamming = false; b.attackT = 0; shockwave(b); b.sx = 1.7; b.sy = 0.45; return; }
     const k = clamp(impact / 1800, 0, 1);
     b.sx = 1 + k * 0.6; b.sy = 1 - k * 0.45;
+    if (b.face) b.face.jelly = Math.max(b.face.jelly, k * 0.5);
     const p = proj(b.x, b.y, 0);
     if (!b.spawned) { b.spawned = true; dust(b, 14); sfx.pop(); fx.ring(p.x, p.y, 60, '#fff', 0.3, 5, true); }
     else if (impact > 600) { dust(b, 6); sfx.land(); }

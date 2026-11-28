@@ -17,6 +17,11 @@
   // ---------------- events → game ----------------
   const money = v => cfg.currency + v.toFixed(2).replace(/\.00$/, '');
   BB.events.on('message', m => G.chat(m));
+  BB.events.on('clearmsg', e => BB.face.clearMsg(e.id));
+  BB.events.on('clearchat', e => {
+    if (e.user) BB.face.clearUser(e.user);
+    else for (const b of G.blobs) if (b.face) b.face.bubble = null;
+  });
   BB.events.on('bits', e => G.support(e, e.amount / cfg.bitsPerDollar, `${e.amount} bits`));
   BB.events.on('tip', e => G.support(e, e.amount, `${money(e.amount)} tip`));
   BB.events.on('sub', e => {
@@ -56,7 +61,7 @@
 
   // ---------------- demo mode: fake chatters ----------------
   if (cfg.demo) {
-    const actions = ['!dash', '!dash', '!jump', '!slam', '!left', '!up', 'lol', 'POGGERS', 'go go go', '!boo'];
+    const actions = ['!dash', '!dash', '!jump', '!slam', '!left', '!up', '!dash', '!jump', 'lol', 'POGGERS', 'go go go', 'GG', 'who pushed me??', 'KEKW', 'i love this game <3', 'nooo my blob', 'EZ', 'MOVE', '!boo'];
     setInterval(() => {
       if (G.state === 'lobby' && G.blobs.filter(b => !b.isBot).length < 14 && Math.random() < 0.5) {
         BB.events.emit('message', Object.assign(fakeUser(), { text: '!join' }));

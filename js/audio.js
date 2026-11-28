@@ -83,6 +83,15 @@
     shield() { tone(600, 0.3, 'sine', 0.2, 1400); tone(900, 0.3, 'sine', 0.12, 2000, 0.05); },
     pop()    { if (gate('pop', 30)) tone(r(700, 900), 0.06, 'sine', 0.2, 300); },
     hype()   { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'sawtooth', 0.09, null, i * 0.05)); },
+    // gibberish "voice": a few pitched blips per word, like cartoon mumble-talk
+    voice(pitch = 1, syllables = 3, loud = false) {
+      if (!gate('voice', 90)) return;
+      const base = 260 * pitch;
+      for (let i = 0; i < syllables; i++) {
+        const f = base * (0.85 + Math.random() * 0.5) * (loud ? 1.2 : 1);
+        tone(f, 0.07, loud ? 'square' : 'triangle', loud ? 0.07 : 0.09, f * (Math.random() < 0.5 ? 1.25 : 0.8), i * 0.075);
+      }
+    },
     crumble() { if (gate('crumble', 120)) noise(0.25, 0.15, 400, 1, 0, 150); },
   };
 })();

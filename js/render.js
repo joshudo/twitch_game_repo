@@ -143,45 +143,7 @@
       g.fillStyle = `rgba(255,210,63,${0.25 + 0.15 * Math.sin(fx.time * 12)})`;
       g.beginPath(); g.arc(0, 0, r * 1.25, 0, 7); g.fill();
     }
-    const hurt = b.hurtT > 0;
-    g.fillStyle = hurt && Math.sin(fx.time * 60) > 0 ? '#ffffff' : b.color;
-    g.strokeStyle = INK; g.lineWidth = Math.max(3, r * 0.14);
-    g.beginPath();
-    if (ghost) {
-      g.arc(0, 0, r, Math.PI, 0); for (let i = 0; i <= 4; i++) g.lineTo(r - i * r / 2, r + (i % 2 ? -r * 0.25 : r * 0.15));
-      g.closePath();
-    } else g.arc(0, 0, r, 0, 7);
-    g.fill(); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.ellipse(-r * 0.35, -r * 0.4, r * 0.28, r * 0.18, -0.6, 0, 7); g.fill();
-    g.fillStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.ellipse(0, r * 0.45, r * 0.7, r * 0.35, 0, 0, Math.PI); g.fill();
-
-    // face — eyes follow screen-space motion
-    const look = Math.max(-1, Math.min(1, svx / 600)), lookY = Math.max(-1, Math.min(1, svy / 800));
-    const ex = r * 0.32, ey = -r * 0.12, er = r * 0.24;
-    const blink = b.blinkT < 0;
-    for (const s of [-1, 1]) {
-      const x = s * ex + look * r * 0.12;
-      if (ghost || (hurt && b.hitstunT > 0)) {
-        g.strokeStyle = INK; g.lineWidth = r * 0.09;
-        g.beginPath(); g.moveTo(x - er * 0.6, ey - er * 0.6); g.lineTo(x + er * 0.6, ey + er * 0.6); g.moveTo(x + er * 0.6, ey - er * 0.6); g.lineTo(x - er * 0.6, ey + er * 0.6); g.stroke();
-      } else if (blink) {
-        g.strokeStyle = INK; g.lineWidth = r * 0.08; g.beginPath(); g.moveTo(x - er, ey); g.lineTo(x + er, ey); g.stroke();
-      } else {
-        g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x, ey, er, er * 1.15, 0, 0, 7); g.fill();
-        g.fillStyle = INK; g.beginPath(); g.arc(x + look * er * 0.45, ey + lookY * er * 0.4, er * 0.55, 0, 7); g.fill();
-        g.fillStyle = '#fff'; g.beginPath(); g.arc(x + look * er * 0.45 - er * 0.2, ey + lookY * er * 0.4 - er * 0.2, er * 0.18, 0, 7); g.fill();
-      }
-      if (b.attackT > 0 && !ghost) {
-        g.strokeStyle = INK; g.lineWidth = r * 0.1;
-        g.beginPath(); g.moveTo(x - er * s, ey - er * 1.5); g.lineTo(x + er * s, ey - er * 1.0); g.stroke();
-      }
-    }
-    g.fillStyle = INK; g.strokeStyle = INK; g.lineWidth = r * 0.08;
-    const my = r * 0.35 + lookY * r * 0.05, mx = look * r * 0.1;
-    if (hurt || ghost) { g.beginPath(); g.ellipse(mx, my, r * 0.13, r * 0.17, 0, 0, 7); g.fill(); }
-    else if (b.attackT > 0) { g.beginPath(); g.arc(mx, my - r * 0.05, r * 0.22, 0, Math.PI); g.fill(); }
-    else { g.beginPath(); g.arc(mx, my - r * 0.1, r * 0.14, 0.2, Math.PI - 0.2); g.stroke(); }
-    if (!ghost) { g.fillStyle = 'rgba(255,120,160,0.5)'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(s * r * 0.58, r * 0.18, r * 0.12, r * 0.07, 0, 0, 7); g.fill(); } }
+    BB.face.draw(g, b, r, ghost, svx, svy); // body, face, arms, emotion extras
     g.restore();
 
     const cy = base.y - r; // body center on screen
@@ -202,8 +164,9 @@
     g.globalAlpha = 1;
 
     const showTag = G.blobs.length < 30 || !b.isBot || b === G.winner;
+    const ny = cy - r * 1.25 - (b.sub || b.crown ? r * 0.55 : 0) - 10;
+    b._bx = base.x; b._by = showTag ? ny - 16 : cy - r * 1.3; // speech bubble anchor
     if (showTag) {
-      const ny = cy - r * 1.25 - (b.sub || b.crown ? r * 0.55 : 0) - 10;
       const size = b === G.winner && G.state === 'victory' ? 40 : Math.max(16, Math.min(22, r * 0.75));
       g.globalAlpha = ghost ? 0.5 : 1;
       txt(g, b.name, base.x, ny, size, b.isBot ? '#cfc6e6' : '#fff');
@@ -421,6 +384,9 @@
     if (G.winner && G.state !== 'lobby') blob(g, G.winner);
     for (const m of G.meteors) meteor(g, m);
     fx.drawWorld(g);
+    // speech bubbles on top of everything in the world
+    BB.face.countBubbles(G.blobs);
+    for (const b of front) if (b._bx !== undefined) BB.face.bubble(g, b, b._bx, b._by);
     g.restore();
 
     if (G.state === 'lobby') lobbyHud(g);

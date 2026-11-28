@@ -69,6 +69,7 @@
       const w = who(m);
       const badges = m.tags.badges || '';
       const data = Object.assign(w, {
+        id: m.tags.id || '',
         text: m.trailing,
         sub: m.tags.subscriber === '1' || /(^|,)(subscriber|founder)\//.test(badges),
         mod: m.tags.mod === '1' || /(^|,)broadcaster\//.test(badges),
@@ -76,6 +77,12 @@
       const bits = parseInt(m.tags.bits || '0', 10);
       if (bits > 0) BB.events.emit('bits', Object.assign({}, data, { amount: bits }));
       BB.events.emit('message', data);
+    } else if (m.command === 'CLEARMSG') {
+      // a mod deleted one message: pull its speech bubble off the screen too
+      BB.events.emit('clearmsg', { id: m.tags['target-msg-id'] || '' });
+    } else if (m.command === 'CLEARCHAT') {
+      // timeout / ban (trailing = user) or full chat clear (no trailing)
+      BB.events.emit('clearchat', { user: (m.trailing || '').toLowerCase() });
     } else if (m.command === 'USERNOTICE') {
       const w = who(m), id = m.tags['msg-id'];
       if (id === 'sub' || id === 'resub') {

@@ -10,6 +10,8 @@ It runs as a single web page, loaded as an **OBS Browser Source**. There is no i
 |---|---|---|---|
 | ![](docs/lobby.jpg) | ![](docs/fight.jpg) | ![](docs/armageddon.jpg) | ![](docs/victory.jpg) |
 
+![18 emotions](docs/emotions.jpg)
+
 ---
 
 ## Quick start
@@ -50,6 +52,17 @@ Blobs whose owner hasn't typed for 6 seconds get a lazy autopilot. Lurkers still
 Every chat message from anyone also fills the **HYPE meter**. When it's full, a 10-second chaos event fires: low gravity, meteor shower, hurricane or mega knockback.
 
 ---
+
+## Personality: every blob is a cartoon character
+
+Each blob gets a **persona** from its name (cheery, grumpy, nervous or cocky). The persona sets its resting face and its voice pitch. On top of that, the blob reacts with **18 exaggerated emotions** to whatever is happening:
+
+- **Wild takes:** on a big hit, the eyes pop out of the face, the body jiggles like jelly, and the blob yells ("MY BEAN!").
+- **Panic:** over the void, a blob flails its arms, its pupils shrink to pinpricks, it screams and sweats ("I REGRET NOTHIIING!").
+- **Smug:** after a KO, the attacker gets half-lidded eyes, a raised brow, a smirk and crossed arms ("Get bonked!").
+- **Crowd reactions:** nearby blobs **laugh** (squinting, holding their bellies) or **gasp** when someone gets knocked out.
+- **Other states:** scared of cracking tiles and meteors (hands on cheeks), dizzy (swirl eyes, orbiting stars), rage (anger vein, steam), love on a donation (heart eyes), sleepy when idle (Zzz, drool), crying ghosts, and a star-eyed winner.
+- **Chat becomes speech:** a player's normal chat messages appear as speech bubbles above their own blob, in cartoon mumble-talk. Chat mood shows on the face too: `lol` makes the blob laugh, `<3` gives heart eyes, `nooo` makes it cry. If a mod deletes a message or times someone out, the bubble disappears. Turn this off with `?bubbles=0`.
 
 ## Why it's designed this way
 
@@ -107,6 +120,7 @@ js/chat.js     Twitch IRC (anonymous, read-only) + StreamElements Astro tips
 js/game.js     3D simulation (x,y floor + z height), tile arena, combat, rounds, support effects, hype
 js/render.js   isometric projection, depth-sorted world, HUD
 js/fx.js       particles, shake, hit-stop, slow-mo, callouts
+js/face.js     personalities: 18 emotions, arms, jelly bodies, speech bubbles
 js/audio.js    WebAudio synthesized SFX
 js/main.js     loop, event wiring, test keys, demo mode
 ```
