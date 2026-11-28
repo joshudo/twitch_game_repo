@@ -11,7 +11,7 @@
     on(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
     emit(type, data) { (handlers[type] || []).forEach(fn => { try { fn(data); } catch (e) { console.error(e); } }); },
   };
-  BB.status = { twitch: 'off', se: 'off' };
+  BB.status = { twitch: 'off', se: 'off', bot: 'off' };
 
   // ---------------- Twitch IRC ----------------
   function parseTags(raw) {
@@ -36,13 +36,19 @@
   function connectTwitch(channel) {
     if (!channel) return;
     let retry = 1000;
+    // With a bot token the same socket both reads chat and posts replies.
+    // Without one (or if Twitch rejects it) we read anonymously and stay silent.
+    let token = (BB.cfg.bot_token || '').replace(/^oauth:/, '').trim();
+    const botName = (BB.cfg.bot_name || '').toLowerCase().trim();
+    let authed = false;
     const open = () => {
       BB.status.twitch = 'connecting';
       const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+      const useAuth = !!(token && botName);
       ws.onopen = () => {
         ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
-        ws.send('PASS SCHMOOPIIE');
-        ws.send('NICK justinfan' + Math.floor(10000 + Math.random() * 80000));
+        if (useAuth) { ws.send('PASS oauth:' + token); ws.send('NICK ' + botName); }
+        else { ws.send('PASS SCHMOOPIIE'); ws.send('NICK justinfan' + Math.floor(10000 + Math.random() * 80000)); }
         ws.send('JOIN #' + channel);
       };
       ws.onmessage = ev => {
@@ -50,11 +56,34 @@
           if (!line) continue;
           if (line.startsWith('PING')) { ws.send('PONG :tmi.twitch.tv'); continue; }
           const m = parseLine(line);
-          if (m.command === '366' || m.command === 'ROOMSTATE') { BB.status.twitch = 'live'; retry = 1000; }
+          if (m.command === '366' || m.command === 'ROOMSTATE') {
+            BB.status.twitch = 'live'; retry = 1000;
+            if (useAuth && !authed) {
+              authed = true; BB.status.bot = 'live';
+              BB.chatSend = (text, replyTo) => {
+                if (ws.readyState !== 1) return false;
+                ws.send((replyTo ? `@reply-parent-msg-id=${replyTo} ` : '') + `PRIVMSG #${channel} :${text}`);
+                return true;
+              };
+            }
+          }
+          if (m.command === 'NOTICE') {
+            const msg = m.trailing || '';
+            if (/authentication failed|improperly formatted auth|invalid nick/i.test(msg)) {
+              // bad/expired token: fall back to anonymous read-only so the game keeps working
+              console.warn('Twitch bot login failed:', msg);
+              BB.status.bot = 'login failed — check bot token'; token = '';
+            } else if (m.tags['msg-id']) console.warn('Twitch NOTICE', m.tags['msg-id'], msg);
+            continue;
+          }
+          if (m.command === 'PRIVMSG' && botName && who(m).user === botName) continue; // never react to our own replies
           handleIrc(m);
         }
       };
-      ws.onclose = () => { BB.status.twitch = 'reconnecting'; setTimeout(open, retry); retry = Math.min(retry * 2, 30000); };
+      ws.onclose = () => {
+        BB.status.twitch = 'reconnecting'; authed = false; BB.chatSend = null;
+        setTimeout(open, retry); retry = Math.min(retry * 2, 30000);
+      };
     };
     open();
   }

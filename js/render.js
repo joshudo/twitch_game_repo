@@ -387,10 +387,11 @@
 
   function status(g) {
     const s = BB.status;
-    if (cfg.channel && s.twitch === 'live' && (!cfg.se_token || s.se === 'live')) return;
+    if (cfg.channel && s.twitch === 'live' && (!cfg.se_token || s.se === 'live') && (!cfg.bot_token || s.bot === 'live')) return;
     const parts = [];
     parts.push(cfg.channel ? `chat: ${s.twitch}` : 'no ?channel= set');
     if (cfg.se_token) parts.push(`tips: ${s.se}`);
+    if (cfg.bot_token) parts.push(`bot: ${s.bot}`);
     if (cfg.demo) parts.push('DEMO');
     txt(g, parts.join('  |  ') + '   (keys: J join, T tip, B bits, S sub, H hype, Enter start)', 12, H - 10, 16, '#ffffffaa', 'left', false);
   }

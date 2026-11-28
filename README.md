@@ -35,9 +35,36 @@ You can also run `node serve.js` and open http://localhost:8080/?demo=1.
 | `!jump` | **Load a rescue jump**, fired automatically when you're falling and normal recovery has run out. That's the "SAVED!" moment. Everyone starts each round with one. |
 | `!slam` | **Load a power slam**, fired automatically on a nearby crowd (bigger shockwave). |
 | `!boo` | When you're knocked out, your ghost haunts the void around the arena and pushes the nearest blob. |
+| `!stats [name]` · `!top` · `!brawl` | Your record and rank · the top 5 · a one-message how-to. Needs the chat bot (see below). |
 | `!bb start` / `!bb reset` / `!bb bots` | Mods and the broadcaster only. |
 
 You can hold up to 3 of each power move. They show as colored pips under your blob. The old `!left` `!right` `!up` `!down` still work and load a dash.
+
+### Chat bot replies (optional)
+
+With a bot account connected, the game talks back in chat, so viewers know their command worked without watching the overlay:
+
+| When | Example |
+|---|---|
+| People join (batched, every 4 s) | ✅ In the brawl: @PixelPanda @MossyRock @NightOwl (4 players) · Steer with !attack !defend !target name… |
+| A round starts | 🔔 Brawl #3 is ON with 14 blobs! Just got here? !join in the next few seconds for a late entry |
+| People get knocked out (batched) | 💀 Out: @BeanKing @MossyRock · ghosts can !boo · comeback for $1 or 100 bits |
+| A round ends | 🏆 @NightOwl wins Brawl #3 with 4 KOs! (7 total wins, 🔥 3 in a row) · Most KOs: @MossyRock (5) · Next lobby open — !join |
+| A donation, bits or a sub | 💖 Thank you @SoloCheerer for the 300 bits! → SHIELD + HEAL + 3 METEORS |
+| A hype train or gift bomb | 💖 HUGE thanks @Fan0 @Fan1 … +15 more — 30 power-ups worth $60 just hit the arena! |
+| A grudge is declared | 🎯 @MossyRock has a GRUDGE against @PixelPanda! @PixelPanda, better !defend… or !target them back |
+| A raid arrives | 🎉 Welcome raiders from @CoolStreamer! Type !join to drop into Blob Brawl… |
+| `!stats` / `!top` / `!brawl` | Posted as a threaded reply to the viewer's own message |
+
+**It's built to never spam:**
+- At most one message every 2 s, well under Twitch's limit of 20 per 30 s.
+- Anything that happens to many people at once (joins, knockouts, donation bursts) becomes one message.
+- The queue never holds more than 8 messages; if it backs up, the least important ones are dropped.
+- Twitch blocks identical repeated messages, so repeats get an invisible tweak.
+- Command replies have cooldowns.
+- `replies=min` keeps only winners, thank-yous and commands. `replies=off` silences the bot.
+
+**Setup:** in `setup.html`, register a free Twitch app (the page shows the exact redirect URL to use), paste its Client ID and click **Connect bot account**. This uses Twitch's own login page, so the token never goes through a third-party site. Run `node serve.js` and open `http://localhost:8080/setup.html` for this step, because Twitch can't redirect back to a `file://` page. If the token is wrong or expired, the overlay shows `bot: login failed` and keeps working read-only. Tokens expire after about 60 days; click Connect again when they do. Making the bot a **mod** in your channel gives it higher rate limits. The bot posts over Twitch IRC (scopes `chat:read chat:edit`), which Twitch still supports. If Twitch ever retires IRC chat, this is the piece that would need to move to their newer chat API.
 
 ### Built for stream delay
 
@@ -131,6 +158,7 @@ js/game.js     3D simulation (x,y floor + z height), tile arena, combat, rounds,
 js/render.js   isometric projection, depth-sorted world, HUD
 js/fx.js       particles, shake, hit-stop, slow-mo, callouts
 js/face.js     personalities: 18 emotions, arms, jelly bodies, speech bubbles
+js/bot.js      chat bot replies: batching, throttling, !stats !top !brawl
 js/audio.js    WebAudio synthesized SFX
 js/main.js     loop, event wiring, test keys, demo mode
 ```

@@ -160,7 +160,7 @@
 
     if (m.mod && first === '!bb') return modCommand(words[idx + 1]);
     let b = G.byUser.get(m.user);
-    if (!cmd) { if (b && (b.alive || b.ghost)) BB.face.chat(b, m.text, m.id); return; } // blobs speak their owner's chat
+    if (!cmd) { if (b && (b.alive || b.ghost) && !first.startsWith('!')) BB.face.chat(b, m.text, m.id); return; } // blobs speak their owner's chat
     if (cmd === 'join') {
       if (b) { if (m.sub) b.sub = true; return; }
       if (G.state === 'lobby' || lateWindow()) join(m);
@@ -185,6 +185,7 @@
       if (G.state === 'fight') fx.text(W / 2, 170, m.display + ' — LATE ENTRY!', { size: 36, color: '#7dff8a', life: 1.6 });
     }
     BB.face.react(b, 'ecstatic', 1.2); BB.face.say(b, 'join', 0.8);
+    BB.events.emit('g:join', { name: b.name, late: G.state !== 'lobby', bot: b.isBot });
     const p = proj(b.x, b.y, 0);
     fx.text(p.x, 140, m.display + ' joined!', { size: 30, color: b.color, life: 1.2 });
     return b;
@@ -227,6 +228,7 @@
     const t = G.byUser.get(name) || G.byUser.get('bot:' + name) || G.blobs.find(o => o.name.toLowerCase().startsWith(name));
     if (!t || t === b || !t.alive) return;
     b.stance = 'target'; b.target = t;
+    BB.events.emit('g:grudge', { from: b.name, to: t.name, toBot: t.isBot });
     BB.face.react(b, 'angry', 1.5); BB.face.react(t, 'scared', 1.5, { pop: true });
     BB.face.sayText(b, pick([`Coming for you, ${t.name}!`, `${t.name}! You're MINE!`, `Hey ${t.name}... BONK time.`]), true);
     const p = sp(t);
@@ -509,6 +511,7 @@
       else if (c === 3) fx.shout('TRIPLE BONK!', { color: '#ff9a3c', sub: killer.name });
       else if (c >= 4) fx.shout('RAMPAGE!!', { color: '#ff3b5c', sub: killer.name });
     }
+    BB.events.emit('g:out', { name: b.name, bot: b.isBot });
     G.killfeed.unshift({ killer: killer ? killer.name : null, kc: killer ? killer.color : '', victim: b.name, vc: b.color, t: G.now });
     G.killfeed.length = Math.min(G.killfeed.length, 7);
 
@@ -567,6 +570,7 @@
       fx.confetti(p.x, p.y, 50 + dollars * 6);
     }
     addHype(Math.ceil(dollars * 8));
+    BB.events.emit('g:support', { name: info.display, src, effects, dollars });
     G.banners.push({ name: info.display, color: b ? b.color : '#fff', src, effects, t: 0, dur: 4.5 + Math.min(3, dollars * 0.2), big: dollars >= cfg.tierGiant });
     dollars >= cfg.tierGiant ? sfx.bigCoin() : sfx.coin();
   };
@@ -653,6 +657,7 @@
     fx.shake(0.5); fx.flash(0.3); sfx.beep(true);
     const pool = [...G.blobs].sort(() => Math.random() - 0.5).slice(0, 3);
     for (const b of pool) BB.face.say(b, 'brawl', 1, true);
+    BB.events.emit('g:fight', { round: G.round, count: G.blobs.length });
   }
 
   function finishRound() {
@@ -667,6 +672,8 @@
       sfx.fanfare();
       BB.face.say(w, 'win', 1, true);
     }
+    const topKo = [...G.blobs].sort((a, b) => b.kos - a.kos)[0];
+    BB.events.emit('g:win', { winner: w, round: G.round, stats: w && !w.isBot ? stats[w.user] : null, topKo });
   }
 
   // ---------------- simulation ----------------

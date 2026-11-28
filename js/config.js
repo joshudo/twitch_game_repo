@@ -26,6 +26,11 @@ window.BB = window.BB || {};
     tierChaos: 10,        // armageddon: meteor storm + quake
     hypeGoal: 60,         // chat messages needed to fill the hype meter
     bubbles: 1,           // 1 = blobs talk: speech bubbles + players' chat shown above their blob
+    // chat bot (optional): an account that posts replies in chat
+    bot_name: '',         // login of the bot account (can be your own channel account)
+    bot_token: '',        // OAuth token for that account with chat:read + chat:edit (setup.html can fetch it)
+    replies: 'all',       // all = joins, round results, thanks, nudges, commands · min = results, thanks, commands · off
+    botInterval: 2,       // seconds between bot messages (Twitch allows 20 / 30 s for normal accounts)
   };
 
   const params = new URLSearchParams(location.search);

@@ -44,6 +44,33 @@
   </div>
 
   <div class="card">
+    <h2 style="margin-top:0">Chat bot replies <span style="color:var(--muted);font-size:18px">(optional)</span></h2>
+    <small>Lets the game talk back in chat: join confirmations, round winners, thank-yous, <code>!stats</code>, <code>!top</code> and <code>!brawl</code>. Use a separate bot account (recommended), or your own channel account.</small>
+    <ol style="margin:10px 0 0 18px; color:var(--muted)">
+      <li>Log in to Twitch <b>as the bot account</b>, then go to <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:var(--gold)">dev.twitch.tv/console/apps</a> → Register Your Application.</li>
+      <li>OAuth Redirect URL: <code id="redirectUrl"></code> · Category: Chat Bot · Client type: Public. Copy the <b>Client ID</b> here.</li>
+      <li>Click <b>Connect bot account</b> and approve. The token and bot name fill in automatically.</li>
+    </ol>
+    <div class="row3" style="margin-top:6px">
+      <div style="grid-column: span 2"><label>Twitch app Client ID</label><input id="clientId" placeholder="abc123..."></div>
+      <div><label>&nbsp;</label><button id="connectBot" style="margin-top:0; width:100%">Connect bot account</button></div>
+    </div>
+    <div id="fileWarn" class="warn" style="display:none">Twitch can't send you back to a <code>file://</code> page. Run <code>node serve.js</code> in this folder and open <b>http://localhost:8080/setup.html</b> to connect the bot. You can also paste a token by hand.</div>
+    <div class="row3">
+      <div><label>Bot account name</label><input id="bot_name" placeholder="myblobbot"></div>
+      <div><label>Bot OAuth token</label><input id="bot_token" type="password" placeholder="filled in automatically"></div>
+      <div><label>Replies</label>
+        <select id="replies" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px">
+          <option value="all">All (joins, rounds, thanks, nudges)</option>
+          <option value="min">Minimal (winners, thanks, commands)</option>
+          <option value="off">Off</option>
+        </select></div>
+    </div>
+    <small id="botStatus"></small>
+    <div class="warn">The bot token can post in chat as that account. Treat it like a password and keep it off stream. If the bot is a <b>moderator</b> in your channel it can post more often and won't get rate-limited.</div>
+  </div>
+
+  <div class="card">
     <h2 style="margin-top:0">Round settings</h2>
     <div class="row">
       <div><label>Lobby (sec)</label><input id="lobby" type="number" value="45"></div>
@@ -87,7 +114,44 @@
   </ol>
 </main>
 <script>
-  const ids = ['channel', 'se_token', 'lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'];
+  const ids = ['channel', 'se_token', 'bot_name', 'bot_token', 'replies', 'lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'];
+
+  // ---- Twitch OAuth (implicit grant) for the chat bot: token comes back in the URL #hash ----
+  const $ = id => document.getElementById(id);
+  const redirect = location.origin + location.pathname;
+  $('redirectUrl').textContent = location.protocol === 'file:' ? 'http://localhost:8080/setup.html' : redirect;
+  if (location.protocol === 'file:') { $('fileWarn').style.display = 'block'; $('connectBot').disabled = true; $('connectBot').style.opacity = 0.5; }
+  // remember non-secret fields between visits (the OAuth round trip reloads this page)
+  for (const id of ['clientId', 'channel']) {
+    $(id).value = localStorage.getItem('bb.setup.' + id) || $(id).value;
+    $(id).addEventListener('input', () => localStorage.setItem('bb.setup.' + id, $(id).value.trim()));
+  }
+  $('connectBot').onclick = () => {
+    const cid = $('clientId').value.trim();
+    if (!cid) { $('botStatus').textContent = 'Paste your Client ID first.'; return; }
+    const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessionStorage.setItem('bb.oauthState', state);
+    location.href = 'https://id.twitch.tv/oauth2/authorize?' + new URLSearchParams({
+      response_type: 'token', client_id: cid, redirect_uri: redirect, scope: 'chat:read chat:edit', state, force_verify: 'true',
+    });
+  };
+  (async () => {
+    if (!location.hash.includes('access_token') && !location.hash.includes('error')) return;
+    const h = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname + location.search); // keep the token out of the address bar
+    if (h.get('error')) { $('botStatus').textContent = 'Twitch said: ' + (h.get('error_description') || h.get('error')); return; }
+    if (h.get('state') !== sessionStorage.getItem('bb.oauthState')) { $('botStatus').textContent = 'Login response did not match this page. Try Connect again.'; return; }
+    const token = h.get('access_token');
+    try {
+      const r = await fetch('https://id.twitch.tv/oauth2/validate', { headers: { Authorization: 'OAuth ' + token } });
+      const v = await r.json();
+      if (!r.ok) throw new Error(v.message || r.status);
+      $('bot_token').value = token; $('bot_name').value = v.login;
+      const days = Math.round((v.expires_in || 0) / 86400);
+      $('botStatus').innerHTML = `✅ Connected as <b>${v.login}</b>${days ? ` · token valid for about ${days} days (reconnect when it expires)` : ''}. Copy the URL below into OBS.`;
+      update();
+    } catch (e) { $('botStatus').textContent = 'Could not verify the token: ' + e.message; }
+  })();
   const defaults = {};
   ids.forEach(id => defaults[id] = document.getElementById(id).value);
   const base = location.href.replace(/setup\.html.*$/, 'index.html').replace(/\/$/, '/index.html');
@@ -105,7 +169,7 @@
     const d = new URLSearchParams({ demo: 1, lobby: 15 });
     document.getElementById('demo').href = base + '?' + d;
   }
-  document.querySelectorAll('input').forEach(i => i.addEventListener('input', update));
+  document.querySelectorAll('input, select').forEach(i => i.addEventListener('input', update));
   document.getElementById('copy').onclick = () => {
     const t = document.getElementById('out'); t.select();
     (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
