@@ -88,6 +88,16 @@
     BB.sfx.voice(PITCH[f.persona] * (b.giantT > 0 ? 0.6 : 1), Math.min(6, 2 + text.length / 5), loud);
   }
 
+  // say a specific line (dynamic text, e.g. a grudge callout)
+  function sayText(b, text, force = false) {
+    if (!cfg.bubbles) return;
+    const f = init(b), G = BB.game;
+    if (!force && (G.now - f.saidT < 1.5 || bubblesActive >= 9)) return;
+    f.saidT = G.now;
+    f.bubble = { text, kind: /!$/.test(text) ? 'shout' : 'say', t: 0, dur: 2 };
+    BB.sfx.voice(PITCH[f.persona], Math.min(6, 2 + text.length / 5), /!$/.test(text));
+  }
+
   // real chat messages from the player appear as speech
   function chat(b, text, msgId) {
     if (!cfg.bubbles) return;
@@ -137,7 +147,7 @@
         if (danger) { e = 'scared'; say(b, G.meteors.length ? 'scared' : 'crumble', 0.012); }
         else if (!b.isBot && G.now - b.lastCmdT > 25 && G.state !== 'lobby') e = 'sleepy';
         else if (b.dmg > 100) e = 'nervous';
-        else if (G.state === 'countdown') e = 'determined';
+        else if (G.state === 'countdown' || b.stance === 'attack' || b.stance === 'target') e = 'determined';
         else e = BASE[f.persona];
       }
     }
@@ -480,5 +490,5 @@
   }
   function countBubbles(blobs) { bubblesActive = 0; for (const b of blobs) if (b.face && b.face.bubble) bubblesActive++; }
 
-  BB.face = { react, say, chat, clearMsg, clearUser, update, draw, bubble, countBubbles, init, EMO, LINES };
+  BB.face = { react, say, sayText, chat, clearMsg, clearUser, update, draw, bubble, countBubbles, init, EMO, LINES };
 })();

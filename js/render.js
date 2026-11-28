@@ -170,13 +170,50 @@
       const size = b === G.winner && G.state === 'victory' ? 40 : Math.max(16, Math.min(22, r * 0.75));
       g.globalAlpha = ghost ? 0.5 : 1;
       txt(g, b.name, base.x, ny, size, b.isBot ? '#cfc6e6' : '#fff');
+      if (!ghost && b.stance && b.stance !== 'balanced') { // stance badge left of the name
+        g.font = `${size}px ${FONT}`;
+        stanceBadge(g, b.stance, base.x - g.measureText(b.name).width / 2 - 16, ny, size * 0.6);
+      }
       if (!ghost && (G.state !== 'lobby' || b.dmg > 0)) txt(g, b.dmg + '%', base.x, base.y + 14, Math.max(16, r * 0.65), G.dmgColor(b.dmg));
+      if (!ghost && b.charges) chargePips(g, b, base.x, base.y + 38);
       g.globalAlpha = 1;
     }
     if (b.alive && cy + r < 0) {
       const x = Math.max(30, Math.min(W - 30, base.x));
       g.fillStyle = b.color; g.strokeStyle = INK; g.lineWidth = 3;
       g.beginPath(); g.moveTo(x, 14); g.lineTo(x - 14, 40); g.lineTo(x + 14, 40); g.closePath(); g.fill(); g.stroke();
+    }
+  }
+
+  const STANCE_UI = { attack: ['#ff5a6e', 'A'], defend: ['#6ab8ff', 'D'], target: ['#ff3b3b', 'T'] };
+  function stanceBadge(g, stance, x, y, rad) {
+    const [c, l] = STANCE_UI[stance] || ['#fff', '?'];
+    g.fillStyle = c; g.strokeStyle = INK; g.lineWidth = 3;
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); g.stroke();
+    txt(g, l, x, y + 1, rad * 1.3, '#fff', 'center', false);
+  }
+  // loaded power moves as little colored pips under the blob
+  function chargePips(g, b, x, y) {
+    const list = [];
+    for (const k of ['dash', 'jump', 'slam']) for (let i = 0; i < b.charges[k]; i++) list.push(k);
+    if (!list.length) return;
+    const step = 20, x0 = x - (list.length - 1) * step / 2;
+    list.forEach((k, i) => {
+      const px = x0 + i * step, py = y + Math.sin(fx.time * 5 + i) * 1.5;
+      g.fillStyle = G.CHARGE_COLOR[k]; g.strokeStyle = INK; g.lineWidth = 2.5;
+      g.beginPath(); g.arc(px, py, 8, 0, 7); g.fill(); g.stroke();
+      txt(g, k[0].toUpperCase(), px, py + 1, 11, INK, 'center', false);
+    });
+  }
+  // red crosshair under blobs someone has a grudge against
+  function targetMarks(g) {
+    for (const b of G.blobs) {
+      if (b.stance !== 'target' || !b.target || !b.target.alive) continue;
+      const t = b.target, p = proj(t.x, t.y, Math.max(0, t.z));
+      const pulse = 1 + Math.sin(fx.time * 8) * 0.1;
+      g.strokeStyle = 'rgba(255,59,59,0.85)'; g.lineWidth = 3; g.setLineDash([10, 8]);
+      g.beginPath(); g.ellipse(p.x, p.y, t.r * 1.6 * pulse, t.r * 0.8 * pulse, 0, 0, 7); g.stroke();
+      g.setLineDash([]);
     }
   }
 
@@ -219,9 +256,9 @@
 
     panel(g, 30, 300, 350, 420);
     txt(g, 'CONTROLS', 205, 340, 36, '#ffd23f');
-    const rows = [['!dash', 'auto-attack nearest blob'], ['!jump', 'jump (x3 in the air)'], ['!slam', 'ground pound'], ['!left !right', 'directional dash'], ['!up !down', 'directional dash'], ['!boo', 'haunt when you\'re out']];
-    rows.forEach(([c, d], i) => { txt(g, c, 56, 392 + i * 50, 28, '#fff', 'left'); txt(g, d, 56, 415 + i * 50, 18, '#cfc6e6', 'left', false); });
-    txt(g, 'Knock rivals into the void!', 205, 696, 20, '#7dff8a');
+    const rows = [['!attack', 'hunt anyone nearby'], ['!defend', 'hold the middle, tank hits'], ['!target name', 'grudge match!'], ['!dash !jump !slam', 'load power moves'], ['', 'fired at the perfect moment'], ['!boo', 'haunt when you\'re out']];
+    rows.forEach(([c, d], i) => { if (c) txt(g, c, 56, 392 + i * 50, 26, '#fff', 'left'); txt(g, d, 56, (c ? 415 : 400) + i * 50, 18, c ? '#cfc6e6' : '#7ff9ff', 'left', false); });
+    txt(g, 'No twitch reflexes needed!', 205, 696, 20, '#7dff8a');
 
     supportPanel(g, W - 380, 300);
 
@@ -282,7 +319,7 @@
     });
 
     panel(g, 30, H - 74, 1100, 54, 0.6);
-    txt(g, '!dash  !jump  !slam  !left/!right/!up/!down    out? !boo    revive: ' + cfg.currency + cfg.tierRevive + ' / ' + cfg.tierRevive * cfg.bitsPerDollar + ' bits', 52, H - 47, 24, '#fff', 'left');
+    txt(g, '!attack  !defend  !target name   load: !dash !jump !slam    out? !boo    revive: ' + cfg.currency + cfg.tierRevive + ' / ' + cfg.tierRevive * cfg.bitsPerDollar + ' bits', 52, H - 47, 24, '#fff', 'left');
     if (G.queued.size) txt(g, `${G.queued.size} queued for next round`, W - 30, H - 120, 24, '#ffd23f', 'right');
   }
 
@@ -378,6 +415,7 @@
     arenaShadow(g);
     for (const t of G.tileOrder) drawTile(g, t);
     for (const m of G.meteors) meteorWarn(g, m);
+    targetMarks(g);
     // depth-sort everything standing on / above the floor
     front.sort((a, b) => (a.ghost - b.ghost) || ((a.x + a.y) - (b.x + b.y)));
     for (const b of front) if (b !== G.winner) blob(g, b);

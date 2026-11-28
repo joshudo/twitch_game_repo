@@ -61,7 +61,7 @@
 
   // ---------------- demo mode: fake chatters ----------------
   if (cfg.demo) {
-    const actions = ['!dash', '!dash', '!jump', '!slam', '!left', '!up', '!dash', '!jump', 'lol', 'POGGERS', 'go go go', 'GG', 'who pushed me??', 'KEKW', 'i love this game <3', 'nooo my blob', 'EZ', 'MOVE', '!boo'];
+    const actions = ['!dash', '!dash', '!jump', '!slam', '!attack', '!defend', '!target pixelpanda', '!dash', '!jump', 'lol', 'POGGERS', 'go go go', 'GG', 'who pushed me??', 'KEKW', 'i love this game <3', 'nooo my blob', 'EZ', 'MOVE', '!boo'];
     setInterval(() => {
       if (G.state === 'lobby' && G.blobs.filter(b => !b.isBot).length < 14 && Math.random() < 0.5) {
         BB.events.emit('message', Object.assign(fakeUser(), { text: '!join' }));

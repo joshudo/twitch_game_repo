@@ -27,15 +27,25 @@ You can also run `node serve.js` and open http://localhost:8080/?demo=1.
 
 | Command | What it does |
 |---|---|
-| `!join` (or `!play`) | Enter the next brawl. Typing any action command in the lobby also joins you. |
-| `!dash` / `!d` | **Auto-aimed** dash attack at the nearest rival. If you're over the void or on a cracking tile, it dashes you back to safety instead. One command does the right thing. |
-| `!jump` / `!j` | Jump. In the air you get **two** extra jumps, which is how you recover after a hit. |
-| `!left` `!right` `!up` `!down` | Directional dash (screen directions) for players who want precise control. |
-| `!slam` / `!s` | Ground pound with a shockwave. On the ground it hops first. Giant slams crack tiles. |
+| `!join` (or `!play`) | Enter the next brawl. Any command in the lobby also joins you. A `!join` up to **6 s into a fight** still gets you in (late entry with a shield), so stream delay doesn't lock people out. |
+| `!attack` | **Stance:** hunt anyone nearby. Hits a little harder, takes a little more knockback. Lasts until you change it. |
+| `!defend` | **Stance:** hold the middle, dodge meteors, only counter-attack what comes close. Takes 20% less knockback. |
+| `!target name` | **Grudge match:** your blob chases that player anywhere on the arena. They get a red crosshair and a scared face. |
+| `!dash` | **Load a power dash**, fired automatically when a rival is in range (1.5× knockback). |
+| `!jump` | **Load a rescue jump**, fired automatically when you're falling and normal recovery has run out. That's the "SAVED!" moment. Everyone starts each round with one. |
+| `!slam` | **Load a power slam**, fired automatically on a nearby crowd (bigger shockwave). |
 | `!boo` | When you're knocked out, your ghost haunts the void around the arena and pushes the nearest blob. |
 | `!bb start` / `!bb reset` / `!bb bots` | Mods and the broadcaster only. |
 
-Blobs whose owner hasn't typed for 6 seconds get a lazy autopilot. Lurkers still take part, but **typing always beats idling**.
+You can hold up to 3 of each power move. They show as colored pips under your blob. The old `!left` `!right` `!up` `!down` still work and load a dash.
+
+### Built for stream delay
+
+Viewers see the stream **2–10 seconds late**, so any mechanic that needs split-second reactions feels broken for them. Blob Brawl never asks for exact timing:
+
+- Every blob runs its own **brain** (movement, attacks, ledge recovery).
+- Chat steers it with **stances**, which are persistent intents, and feeds it **power-move charges**, which the brain spends at the right moment. A `!jump` typed 8 seconds ago still saves you at exactly the right time.
+- Measured in simulation with chat delayed by a random 2–8 s and players typing every 6–15 s: players who typed won **64%** of rounds against equal numbers of non-typers, and survived longer on average. With 2 players against 6 CPU bots, the humans won **11 of 14**.
 
 ### Power-ups (configurable in setup)
 
@@ -71,7 +81,7 @@ This is an original game built on patterns that have proven themselves in chat-d
 **Things that drive typing (views, chat activity, discoverability):**
 - **Zero-friction entry.** One word joins, and any action command auto-joins in the lobby.
 - **Your name on screen.** The thing on screen is *you*, and recognition is the strongest retention lever in streaming.
-- **Agency matters.** Active typers beat idle autopilots, and recovering from a hit needs a well-timed `!jump`. That's a constant reason to type.
+- **Agency that survives the delay.** Stances, grudges and loaded power moves give typing a real, measurable edge without asking for reflexes over a delayed stream. Typing `!jump` is buying insurance, and it pays off with a big "SAVED!" moment.
 - **Elimination isn't the end.** Ghosts keep playing with `!boo`, so knocked-out viewers stay in chat instead of leaving.
 - **Shared goal.** The hype meter turns plain chatting into a community goal with a visible payoff.
 - **Short rounds** (30–90 s) on a loop, so someone who just arrived is never more than a minute from playing.

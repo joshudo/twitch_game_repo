@@ -88,6 +88,7 @@
       hitstunT: 0, shieldT: 0, giantT: 0, lastCmdT: -99, cmdT: -99, aiT: rand(0.5, 1.5),
       lastHitBy: null, lastHitT: -99, blinkT: rand(1, 4), kos: 0, koTimes: [], trail: [],
       spawned: false, hurtT: 0, booT: -99, deathT: 0, crown: false,
+      stance: 'balanced', target: null, charges: { dash: 0, jump: 0, slam: 0 }, recT: 0, powerDash: false, powerSlam: false,
     };
   }
   function addBlob(user, display, color, isBot, sub) {
@@ -97,7 +98,10 @@
     G.blobs.push(b); G.byUser.set(user, b);
     return b;
   }
-  function removeBlob(b) { G.blobs.splice(G.blobs.indexOf(b), 1); G.byUser.delete(b.user); }
+  function removeBlob(b) {
+    G.blobs.splice(G.blobs.indexOf(b), 1); G.byUser.delete(b.user);
+    for (const o of G.blobs) if (o.target === b) { o.target = null; o.stance = 'attack'; } // no grudges against blobs that left
+  }
   const humans = () => G.blobs.filter(b => !b.isBot);
 
   function syncBots() {
@@ -122,64 +126,113 @@
   }
 
   // ---------------- commands ----------------
+  // Twitch viewers see the stream 2–10 s late, so nothing here needs split-second timing:
+  //  • STANCES (!attack / !defend / !target name) set a persistent intent the blob's brain follows.
+  //  • POWER MOVES (!dash / !jump / !slam) are loaded as charges; the blob spends each one at the
+  //    best moment (power dash when a rival is close, super-jump when it's falling, power slam on a crowd).
   const CMDS = {
     join: 'join', play: 'join',
+    attack: 'attack', aggro: 'attack', fight: 'attack', a: 'attack',
+    defend: 'defend', def: 'defend', safe: 'defend', turtle: 'defend',
+    target: 'target', hunt: 'target', grudge: 'target', t: 'target',
+    dash: 'dash', d: 'dash', charge: 'dash', left: 'dash', right: 'dash', up: 'dash', down: 'dash',
     jump: 'jump', j: 'jump', hop: 'jump',
-    dash: 'dash', d: 'dash', attack: 'dash', charge: 'dash',
-    left: 'left', l: 'left', right: 'right', r: 'right', up: 'up', u: 'up', down: 'down',
     slam: 'slam', s: 'slam',
     boo: 'boo',
   };
-  // screen directions → world floor directions
-  const DIRS = { right: [K, -K], left: [-K, K], up: [-K, -K], down: [K, K] };
+  const MAX_CHARGE = 3;
+  const LATE_JOIN = 6; // seconds into a fight that a delayed "!join" still gets you in
+
+  function lateWindow() {
+    return G.state === 'countdown' || (G.state === 'fight' && cfg.roundTime - G.timer < LATE_JOIN);
+  }
 
   G.chat = function (m) {
     const last = G.hypeCool.get(m.user) || -99;
     if (G.now - last > 2) { G.hypeCool.set(m.user, G.now); addHype(1); }
 
     const words = (m.text || '').trim().toLowerCase().split(/\s+/);
-    const first = words.find(w => w.startsWith('!')) || words[0] || '';
+    const idx = Math.max(0, words.findIndex(w => w.startsWith('!')));
+    const first = words[idx] || '';
     const word = first.replace(/^!/, '');
     const cmd = (word.length > 1 || first.startsWith('!')) ? CMDS[word] : null;
+    const arg = (words[idx + 1] || '').replace(/^@/, '');
 
-    if (m.mod && first === '!bb') return modCommand(words[1]);
+    if (m.mod && first === '!bb') return modCommand(words[idx + 1]);
     let b = G.byUser.get(m.user);
     if (!cmd) { if (b && (b.alive || b.ghost)) BB.face.chat(b, m.text, m.id); return; } // blobs speak their owner's chat
     if (cmd === 'join') {
       if (b) { if (m.sub) b.sub = true; return; }
-      if (G.state === 'lobby') join(m);
+      if (G.state === 'lobby' || lateWindow()) join(m);
       else if (!G.queued.has(m.user)) { G.queued.add(m.user); fx.text(W - 260, 210, m.display + ' queued', { size: 26, color: '#ffd23f' }); }
       return;
     }
     if (!b) {
-      if (G.state === 'lobby') b = join(m); else return;
+      // any command joins you in the lobby (or the late-entry window): zero friction
+      if (G.state === 'lobby' || lateWindow()) b = join(m); else return;
       if (!b) return;
     }
-    act(b, cmd, true);
+    act(b, cmd, true, arg);
   };
 
   function join(m) {
     const b = addBlob(m.user, m.display, m.color, false, m.sub);
     if (!b) return null;
     sfx.join(); syncBots();
+    if (G.state !== 'lobby') {
+      // late entry: drop in with a short shield, counts for this round
+      spawnDrop(b, 700); b.shieldT = 3; b.charges.jump = 1; G.startCount++;
+      if (G.state === 'fight') fx.text(W / 2, 170, m.display + ' — LATE ENTRY!', { size: 36, color: '#7dff8a', life: 1.6 });
+    }
     BB.face.react(b, 'ecstatic', 1.2); BB.face.say(b, 'join', 0.8);
     const p = proj(b.x, b.y, 0);
     fx.text(p.x, 140, m.display + ' joined!', { size: 30, color: b.color, life: 1.2 });
     return b;
   }
 
-  function act(b, cmd, human) {
+  function act(b, cmd, human, arg) {
     if (human) {
       if (G.now - b.cmdT < cfg.cmdCooldown && cmd !== 'boo') return;
       b.cmdT = G.now; b.lastCmdT = G.now;
     }
-    if (G.state === 'countdown' || (G.state === 'victory' && !b.alive)) return;
+    if (G.state === 'victory' && !b.alive) return;
     if (!b.alive) { boo(b); return; }
-    if (cmd === 'jump') jump(b);
-    else if (cmd === 'dash') autoDash(b);
-    else if (DIRS[cmd]) dash(b, DIRS[cmd][0], DIRS[cmd][1]);
-    else if (cmd === 'slam') slam(b);
+    if (cmd === 'attack' || cmd === 'defend') setStance(b, cmd);
+    else if (cmd === 'target') setTarget(b, arg);
+    else if (cmd === 'dash' || cmd === 'jump' || cmd === 'slam') addCharge(b, cmd);
   }
+
+  const CHARGE_COLOR = { dash: '#ff9a3c', jump: '#7ff9ff', slam: '#c08bff' };
+  G.CHARGE_COLOR = CHARGE_COLOR;
+  function addCharge(b, k) {
+    const p = sp(b);
+    if (b.charges[k] >= MAX_CHARGE) { fx.text(p.x, p.y - b.r - 50, k.toUpperCase() + ' FULL', { size: 22, color: '#cfc6e6', life: 0.6 }); return; }
+    b.charges[k]++;
+    fx.text(p.x, p.y - b.r - 50, '+' + k.toUpperCase(), { size: 28, color: CHARGE_COLOR[k], life: 0.8 });
+    fx.burst(p.x, p.y, 8, { color: CHARGE_COLOR[k], speed: 260, size: 6, gravity: -300, life: 0.5 });
+    sfx.pop(); b.sx = 1.2; b.sy = 0.85;
+    BB.face.react(b, 'determined', 0.5);
+  }
+  function setStance(b, s) {
+    if (b.stance === s) return;
+    b.stance = s; b.target = null;
+    const p = sp(b);
+    fx.text(p.x, p.y - b.r - 50, s === 'attack' ? 'ATTACK MODE' : 'DEFENSE MODE', { size: 30, color: s === 'attack' ? '#ff5a6e' : '#6ab8ff', life: 1 });
+    fx.ring(p.x, p.y + b.r, b.r * 2.2, s === 'attack' ? '#ff5a6e' : '#6ab8ff', 0.4, 8, true);
+    BB.face.react(b, s === 'attack' ? 'angry' : 'smug', 1);
+    BB.face.sayText(b, s === 'attack' ? pick(['ATTACK MODE!', "Let's rumble!", 'Who wants some?!']) : pick(['Safety first.', 'Turtle time.', 'Not today!']));
+  }
+  function setTarget(b, name) {
+    if (!name) return;
+    const t = G.byUser.get(name) || G.byUser.get('bot:' + name) || G.blobs.find(o => o.name.toLowerCase().startsWith(name));
+    if (!t || t === b || !t.alive) return;
+    b.stance = 'target'; b.target = t;
+    BB.face.react(b, 'angry', 1.5); BB.face.react(t, 'scared', 1.5, { pop: true });
+    BB.face.sayText(b, pick([`Coming for you, ${t.name}!`, `${t.name}! You're MINE!`, `Hey ${t.name}... BONK time.`]), true);
+    const p = sp(t);
+    fx.ring(p.x, p.y, t.r * 2.5, '#ff3b3b', 0.5, 10);
+  }
+  const pick = a => a[(Math.random() * a.length) | 0];
 
   function jump(b) {
     const k = b.giantT > 0 ? 0.85 : 1;
@@ -188,41 +241,54 @@
     else if (b.airJumps > 0 && b.z > -170) {
       b.airJumps--; b.vz = 840 * k;
       fx.ring(p.x, p.y, b.r * 1.8, b.color, 0.3, 6, true);
-    } else return;
+    } else return false;
     b.onGround = false; b.slamming = false;
     b.sx = 0.65; b.sy = 1.4; sfx.jump();
+    return true;
   }
-  function dash(b, dx, dy) {
+  // loaded !jump charge: a rescue rocket back to solid ground
+  function superJump(b) {
+    const s = safestSpot(b), dx = s.x - b.x, dy = s.y - b.y, d = Math.hypot(dx, dy) || 1;
+    const sp2 = Math.min(1000, 300 + d * 1.1);
+    b.vx = dx / d * sp2; b.vy = dy / d * sp2; b.vz = 1250;
+    b.onGround = false; b.slamming = false; b.airDash = 1; b.hitstunT = 0;
+    b.sx = 0.55; b.sy = 1.6; sfx.jump(); sfx.shield();
+    const p = sp(b);
+    fx.ring(p.x, p.y, b.r * 3, CHARGE_COLOR.jump, 0.45, 12, true);
+    fx.burst(p.x, p.y, 24, { color: [CHARGE_COLOR.jump, '#fff'], speed: 700, size: 8, gravity: 600 });
+    fx.text(p.x, p.y - b.r - 40, 'SAVED!', { size: 46, color: CHARGE_COLOR.jump, life: 1.1 });
+    BB.face.react(b, 'ecstatic', 1.3); BB.face.sayText(b, pick(['NOT TODAY!', 'Thanks, chat!', 'Nice try!', 'WHEEE!']), true);
+  }
+  function dash(b, dx, dy, power = false) {
     if (!b.onGround) { if (b.airDash <= 0) return; b.airDash--; b.vz = Math.max(b.vz, 260); }
-    const spd = (b.onGround ? 780 : 880) * (b.giantT > 0 ? 0.8 : 1);
+    const spd = (b.onGround ? 780 : 880) * (b.giantT > 0 ? 0.8 : 1) * (power ? 1.35 : 1);
     b.vx = dx * spd; b.vy = dy * spd;
     const sdx = dx - dy; if (Math.abs(sdx) > 0.1) b.facing = Math.sign(sdx);
-    b.attackT = 0.3; b.hitList.clear(); b.slamming = false;
-    b.sx = 1.45; b.sy = 0.7; sfx.dash(); BB.face.say(b, 'dash', 0.08);
+    b.attackT = power ? 0.4 : 0.3; b.powerDash = power; b.hitList.clear(); b.slamming = false;
+    b.sx = 1.45; b.sy = 0.7; sfx.dash(); BB.face.say(b, 'dash', power ? 0.5 : 0.06);
     const p = proj(b.x, b.y, b.z + b.r * 0.4);
-    fx.burst(p.x, p.y, 8, { color: '#ffffffaa', speed: 250, angle: Math.atan2(-(dx + dy) * 0.5, -(dx - dy)), spread: 1, size: 7, gravity: -100 });
+    fx.burst(p.x, p.y, power ? 22 : 8, { color: power ? [CHARGE_COLOR.dash, '#fff'] : '#ffffffaa', speed: power ? 500 : 250, angle: Math.atan2(-(dx + dy) * 0.5, -(dx - dy)), spread: 1, size: 7, gravity: -100 });
+    if (power) { fx.shake(0.15); fx.text(p.x, p.y - b.r - 30, 'POWER DASH!', { size: 32, color: CHARGE_COLOR.dash, life: 0.8 }); }
   }
-  function dashToward(b, tx, ty) {
+  function dashToward(b, tx, ty, power) {
     const dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy) || 1;
-    dash(b, dx / d, dy / d);
+    dash(b, dx / d, dy / d, power);
   }
   function nearestRival(b, maxD = 1e9) {
     let best = null, bd = maxD;
     for (const o of G.blobs) if (o !== b && o.alive) { const d = Math.hypot(o.x - b.x, o.y - b.y) + Math.abs(o.z - b.z) * 0.5; if (d < bd) { bd = d; best = o; } }
     return best;
   }
+  function rivalsNear(b, R) {
+    let n = 0;
+    for (const o of G.blobs) if (o !== b && o.alive && Math.abs(o.z - b.z) < 80 && Math.hypot(o.x - b.x, o.y - b.y) < R) n++;
+    return n;
+  }
   function unsafe(b) { // over the void, on a cracking tile, or about to step off
     const t = tileAt(b.x, b.y);
     if (!t || t.warnT > 0) return true;
     for (const [ox, oy] of [[45, 0], [-45, 0], [0, 45], [0, -45]]) if (!tileAt(b.x + ox, b.y + oy)) return true;
     return false;
-  }
-  // "!dash": attack the nearest rival, unless you're in danger — then dash back to safety
-  function autoDash(b) {
-    if (unsafe(b)) { const s = safestSpot(b); dashToward(b, s.x, s.y); return; }
-    const r = nearestRival(b, 650);
-    if (r) dashToward(b, r.x, r.y);
-    else dashToward(b, C + rand(-80, 80), C + rand(-80, 80));
   }
   function safestSpot(b) {
     // nearest solid, non-warned tile center, biased toward the middle
@@ -235,15 +301,16 @@
     }
     return best || { x: C, y: C };
   }
-  function slam(b) {
+  function slam(b, power = false) {
     if (b.slamming) return;
-    if (b.onGround) { b.vz = 620; b.onGround = false; b.slamQueued = true; b.sx = 0.7; b.sy = 1.3; sfx.jump(); return; }
+    b.powerSlam = power;
+    if (b.onGround) { b.vz = power ? 900 : 620; b.onGround = false; b.slamQueued = true; b.sx = 0.7; b.sy = 1.3; sfx.jump(); return; }
     startSlam(b);
   }
   function startSlam(b) {
     b.slamming = true; b.slamQueued = false; b.vz = -2000; b.vx *= 0.25; b.vy *= 0.25;
     b.attackT = 0.6; b.hitList.clear(); b.sx = 0.7; b.sy = 1.45; sfx.dash();
-    BB.face.say(b, 'slam', 0.25);
+    BB.face.say(b, 'slam', b.powerSlam ? 0.8 : 0.2, b.powerSlam);
   }
   function boo(b) {
     if (!b.ghost || G.now - b.booT < 3) return;
@@ -264,30 +331,74 @@
     else if (arg === 'bots') { cfg.fillBots = cfg.fillBots ? 0 : 6; syncBots(); }
   }
 
-  // ---------------- AI (bots + idle humans) ----------------
+  // ---------------- brains ----------------
+  // Every blob is driven by this brain. Viewers steer it with stances and feed it power-move charges,
+  // so their input matters without needing frame-perfect timing over a delayed stream.
+  const STANCE = {
+    balanced: { every: [0.7, 1.5], seek: 380, aggro: 0.55 },
+    attack:   { every: [0.45, 0.95], seek: 700, aggro: 0.85 },
+    target:   { every: [0.45, 0.9], seek: 9999, aggro: 0.9 },
+    defend:   { every: [0.8, 1.5], seek: 220, aggro: 0.7 },
+  };
   function ai(b, dt) {
     if (!b.alive) return;
-    if (!b.isBot && G.now - b.lastCmdT < 6) return; // active humans steer themselves
-    b.aiT -= dt;
+    b.aiT -= dt; b.recT -= dt;
+    const ch = b.charges;
+    if (b.target && !b.target.alive) { b.target = null; b.stance = 'attack'; }
+
+    // 1) recovery is automatic; a loaded !jump charge is the guaranteed rescue
     const overVoid = !tileAt(b.x, b.y);
-    if (overVoid && !b.onGround && (b.vz < 0 || b.z < 0) && b.aiT < 0.4) {
+    if (overVoid && !b.onGround && (b.vz < 0 || b.z < 0)) {
+      if (b.recT > 0) return;
+      b.recT = 0.16;
+      const skill = b.isBot ? 0.55 : 0.7;
       const s = safestSpot(b);
-      if (b.airDash > 0 && Math.random() < 0.7) dashToward(b, s.x, s.y);
-      else if (b.airJumps > 0 && Math.random() < (b.isBot ? 0.9 : 0.6)) jump(b);
-      b.aiT = rand(0.2, 0.45);
+      // the rescue charge only fires once normal recovery has run out (keeps SAVED! special)
+      const spent = (b.airJumps <= 0 && b.airDash <= 0) || b.z < -140;
+      if (ch.jump > 0 && spent && b.z > -330) { ch.jump--; superJump(b); return; }
+      if (b.airDash > 0 && Math.random() < skill) dashToward(b, s.x, s.y);
+      else if (b.airJumps > 0 && Math.random() < skill) jump(b);
       return;
     }
-    if (b.aiT > 0) return;
-    b.aiT = b.isBot ? rand(0.7, 1.6) : rand(1.4, 2.8);
     if (G.state === 'countdown') return;
+
+    // 2) dodge incoming meteors (defenders always, others sometimes)
+    if (b.onGround && G.now - (b.dodgeT || 0) > 1) {
+      for (const m of G.meteors) {
+        if (Math.hypot(m.x - b.x, m.y - b.y) > 150) continue;
+        b.dodgeT = G.now;
+        if (b.stance === 'defend' || Math.random() < 0.35) {
+          const s = safestSpot({ x: b.x * 2 - m.x, y: b.y * 2 - m.y });
+          dashToward(b, s.x, s.y);
+          return;
+        }
+        break;
+      }
+    }
+
+    // 3) spend loaded power moves at the right moment
+    if (b.onGround && ch.slam > 0 && rivalsNear(b, 190) >= 1) { ch.slam--; slam(b, true); return; }
+    if (b.onGround && ch.dash > 0 && b.attackT <= 0) {
+      const r = b.stance === 'target' && b.target ? b.target : nearestRival(b, 330);
+      if (r && Math.hypot(r.x - b.x, r.y - b.y) < 330) { ch.dash--; dashToward(b, r.x, r.y, true); return; }
+    }
+
+    if (b.aiT > 0) return;
+    const S = STANCE[b.stance] || STANCE.balanced;
+    b.aiT = rand(S.every[0], S.every[1]) * (b.isBot ? 1.15 : 1);
     if (b.onGround && unsafe(b)) { const s = safestSpot(b); dashToward(b, s.x, s.y); return; }
-    const near = nearestRival(b, 360);
+
+    if (b.stance === 'defend' && b.onGround) {
+      // hold the middle; only counter-attack what comes close
+      if (Math.hypot(b.x - C, b.y - C) > SIZE * 0.2 && Math.random() < 0.7) { dashToward(b, C + rand(-60, 60), C + rand(-60, 60)); return; }
+    }
+    const tgt = b.stance === 'target' && b.target ? b.target : nearestRival(b, S.seek);
     const r = Math.random();
-    if (near && r < 0.55) {
-      if (!b.onGround && b.z > near.z + 60 && Math.hypot(near.x - b.x, near.y - b.y) < 90) slam(b);
-      else dashToward(b, near.x, near.y);
-    } else if (r < 0.75) jump(b);
-    else if (r < 0.85 && b.onGround) slam(b);
+    if (tgt && r < S.aggro) {
+      if (!b.onGround && b.z > tgt.z + 60 && Math.hypot(tgt.x - b.x, tgt.y - b.y) < 90) slam(b);
+      else dashToward(b, tgt.x, tgt.y);
+    } else if (r < 0.8) jump(b);
+    else if (b.onGround && b.stance !== 'defend') slam(b);
   }
 
   // ---------------- combat ----------------
@@ -307,10 +418,14 @@
       if (att.vx !== undefined) { const dx = att.x - tgt.x, dy = att.y - tgt.y, d = Math.hypot(dx, dy) || 1; att.vx = dx / d * 500; att.vy = dy / d * 500; att.vz = 300; }
       return;
     }
+    // power moves + stances: attackers hit harder, defenders shrug hits off but deal less
+    if (att.powerDash && att.attackT > 0) power *= 1.5;
+    if (att.stance === 'defend') power *= 0.85;
+    const stanceTaken = tgt.stance === 'defend' ? 0.8 : tgt.stance === 'attack' || tgt.stance === 'target' ? 1.1 : 1;
     const giantAtt = att.giantT > 0 ? 1.6 : 1, giantTgt = tgt.giantT > 0 ? 2.4 : 1;
     const add = Math.round(6 * power * giantAtt);
     tgt.dmg += add;
-    const kb = (200 + tgt.dmg * 8.5) * power * giantAtt * G.kbScale / giantTgt;
+    const kb = (200 + tgt.dmg * 8.5) * power * giantAtt * G.kbScale * stanceTaken / giantTgt;
     let dx = tgt.x - ox, dy = tgt.y - oy, d = Math.hypot(dx, dy);
     if (d < 1) { const a = rand(0, 6.28); dx = Math.cos(a); dy = Math.sin(a); d = 1; }
     tgt.vx = dx / d * kb; tgt.vy = dy / d * kb; tgt.vz = kb * 0.42 + 260;
@@ -347,14 +462,16 @@
   }
 
   function shockwave(b) {
-    const R = b.r * 5.5, p = proj(b.x, b.y, b.z);
+    const pw = b.powerSlam; b.powerSlam = false;
+    const R = b.r * (pw ? 8 : 5.5), p = proj(b.x, b.y, b.z);
+    if (pw) { fx.text(p.x, p.y - 80, 'POWER SLAM!', { size: 44, color: G.CHARGE_COLOR.slam, life: 0.9 }); fx.flash(0.15, G.CHARGE_COLOR.slam); }
     fx.ring(p.x, p.y, R * K * 1.4, '#fff', 0.35, 14, true);
     fx.ring(p.x, p.y, R * K * 0.9, b.color, 0.3, 10, true);
     dust(b, 26); fx.shake(b.giantT > 0 ? 0.6 : 0.35); sfx.slam();
     for (const o of G.blobs) {
       if (o === b || !o.alive || Math.abs(o.z - b.z) > 120) continue;
       const d = Math.hypot(o.x - b.x, o.y - b.y);
-      if (d < R) hit(b, o, 1.25 * (1 - d / R) + 0.5, b.x, b.y);
+      if (d < R) hit(b, o, (1.25 * (1 - d / R) + 0.5) * (pw ? 1.35 : 1), b.x, b.y);
     }
     // giant slams crack the floor
     if (b.giantT > 0) breakTile(tileAt(b.x + rand(-T, T), b.y + rand(-T, T)), 1.2);
@@ -520,6 +637,8 @@
     list.forEach((b, i) => {
       const a = (i / n) * Math.PI * 2, rr = n > 1 ? Math.min(SIZE * 0.36, 60 + n * 6) : 0;
       b.alive = true; b.ghost = false; b.dmg = 0; b.kos = 0; b.shieldT = 0; b.giantT = 0;
+      // fresh round: humans start with one rescue jump so everyone sees what charges do
+      b.charges = { dash: 0, jump: b.isBot ? 0 : 1, slam: 0 }; b.target = null; if (b.stance === 'target') b.stance = 'attack';
       b.x = C + Math.cos(a) * rr; b.y = C + Math.sin(a) * rr; b.z = rand(400, 800);
       b.vx = b.vy = b.vz = 0; b.spawned = false; b.slamming = false; b.onGround = false; b.trail.length = 0;
       if (!b.isBot) stat(b.user, b.name).games++;
@@ -647,6 +766,7 @@
       b.sx += (1 - b.sx) * Math.min(1, dt * 12); b.sy += (1 - b.sy) * Math.min(1, dt * 12);
       b.blinkT -= dt; if (b.blinkT < -0.12) b.blinkT = rand(2, 5);
       b.hurtT -= dt; b.shieldT -= dt; b.giantT -= dt; b.attackT -= dt; b.hitstunT -= dt;
+      if (b.attackT <= 0) b.powerDash = false;
       const targetR = b.baseR * (b.giantT > 0 ? 2.1 : 1);
       b.r += (targetR - b.r) * Math.min(1, dt * 6);
       BB.face.update(b, dt);
