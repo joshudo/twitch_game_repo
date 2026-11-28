@@ -1,21 +1,22 @@
-// BLOB BRAWL — core game: blobs, physics, combat, rounds, support effects.
+// BLOB BRAWL — core game (isometric): blobs in a 3D world on a crumbling tile arena.
+// World: x,y on the floor plane (0..SIZE), z = height (0 = tile top). Gravity pulls -z.
 (function () {
   const cfg = BB.cfg, fx = BB.fx, sfx = BB.sfx;
   const W = 1920, H = 1080;
-  const PY = 790;              // platform top
-  const PLAT_THICK = 70;
-  const START_HALF = 700, MIN_HALF = 150;
-  const GRAV = 2700;
+  const N = 12, T = 70, SIZE = N * T, C = SIZE / 2;    // 12x12 tiles
+  const CX = 960, CY = 640, K = Math.SQRT1_2;          // iso projection
+  const GRAV = 2500;
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const sign = v => (v < 0 ? -1 : 1);
+
+  // classic 2:1 isometric: rotate floor 45°, squash vertically by half, z goes straight up
+  function proj(x, y, z = 0) { return { x: CX + (x - y) * K, y: CY + (x + y - SIZE) * K * 0.5 - z }; }
 
   const BOT_NAMES = ['Blobert', 'Squishy', 'Gloop', 'Wobbles', 'Jellybean', 'Mochi', 'Bounce', 'Goober', 'Pudding', 'Splat', 'Noodle', 'Dumpling'];
 
   function hashHue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
   function pickColor(user, color) {
     if (color && /^#[0-9a-f]{6}$/i.test(color)) {
-      // brighten dark twitch colors so they read on the background
       const n = parseInt(color.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
       if (r * 0.299 + g * 0.587 + b * 0.114 > 90) return color;
     }
@@ -29,39 +30,66 @@
   function stat(user, display) { const s = stats[user] = stats[user] || { name: display, wins: 0, kos: 0, games: 0, streak: 0 }; s.name = display; return s; }
   function saveStats() { try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {} }
 
+  // ---------------- tiles ----------------
+  const tiles = [];
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++)
+    tiles.push({ i, j, alive: true, warnT: 0, fall: 0, fallV: 0, gone: false, ring: Math.min(i, j, N - 1 - i, N - 1 - j), wob: 0 });
+  const tileOrder = [...tiles].sort((a, b) => (a.i + a.j) - (b.i + b.j)); // back-to-front
+  function tileCell(i, j) { return i < 0 || j < 0 || i >= N || j >= N ? null : tiles[i * N + j]; }
+  function tileAt(x, y) { const t = tileCell(Math.floor(x / T), Math.floor(y / T)); return t && t.alive ? t : null; }
+  function breakTile(t, warn) {
+    if (!t || !t.alive || t.warnT > 0) return;
+    if (warn > 0) t.warnT = warn; else dropTile(t);
+  }
+  function dropTile(t) {
+    t.alive = false; t.warnT = 0; t.fall = 0; t.fallV = rand(0, 200); t.gone = false;
+    const p = proj((t.i + 0.5) * T, (t.j + 0.5) * T, 0);
+    fx.burst(p.x, p.y, 6, { color: ['#6fd26f', '#6b4f3a', '#57402f'], speed: 260, size: 10, gravity: 1400, shape: 'rect', life: 1, drag: 0.5 });
+    sfx.crumble();
+  }
+  function restoreTiles() { for (const t of tiles) { t.alive = true; t.warnT = 0; t.fall = 0; t.gone = false; t.wob = 0.3; } }
+  function randomTileSpot() {
+    const live = tiles.filter(t => t.alive && t.warnT <= 0);
+    const t = live.length ? live[(Math.random() * live.length) | 0] : tiles[(C / T | 0) * N + (C / T | 0)];
+    return { x: (t.i + rand(0.25, 0.75)) * T, y: (t.j + rand(0.25, 0.75)) * T };
+  }
+
   const G = {
-    W, H, PY, PLAT_THICK,
+    W, H, N, T, SIZE, C, proj, tiles, tileOrder, tileAt, tileCell,
     state: 'lobby', timer: cfg.lobby, round: 0,
     blobs: [], byUser: new Map(), queued: new Set(),
     meteors: [], killfeed: [], banners: [],
-    plat: { cx: W / 2, half: START_HALF, crumbleT: 0 },
     hype: 0, hypeEvent: null, hypeCool: new Map(),
-    gravityScale: 1, kbScale: 1, wind: 0,
-    winner: null, firstKO: false, showdown: false, suddenDeath: false, suddenT: 0,
-    now: 0, aliveCount: 0, startCount: 0,
+    gravityScale: 1, kbScale: 1, windX: 0, windY: 0,
+    winner: null, firstKO: false, showdown: false, suddenDeath: false, suddenT: 0, nextRing: 0, regenT: 0,
+    now: 0, startCount: 0,
     stats,
+    tileFrac() { return tiles.filter(t => t.alive).length / tiles.length; },
     topStats(key = 'wins', n = 5) {
       return Object.entries(stats).filter(([, s]) => s[key] > 0).sort((a, b) => b[1][key] - a[1][key]).slice(0, n).map(([, s]) => s);
     },
   };
   BB.game = G;
 
+  // screen position of a blob's center
+  const sp = b => proj(b.x, b.y, b.z + b.r);
+  G.sp = sp;
+
   // ---------------- blobs ----------------
   function makeBlob(user, display, color, isBot, sub) {
     const n = G.blobs.length;
-    const baseR = clamp(36 - n * 0.12, 20, 36);
+    const baseR = clamp(30 - n * 0.12, 16, 30);
+    const s = randomTileSpot();
     return {
       user, name: display.slice(0, 16), color: pickColor(user, color), isBot: !!isBot, sub: !!sub,
-      x: G.plat.cx + rand(-G.plat.half + 60, G.plat.half - 60), y: rand(-200, -40),
-      vx: rand(-100, 100), vy: 0, r: baseR, baseR, dmg: 0,
-      alive: true, ghost: false, onGround: false, airJumps: 1, airDash: 1, facing: 1,
+      x: s.x, y: s.y, z: rand(500, 900), vx: 0, vy: 0, vz: 0, r: baseR, baseR, dmg: 0,
+      alive: true, ghost: false, onGround: false, airJumps: 2, airDash: 1, facing: 1,
       sx: 1, sy: 1, attackT: 0, hitList: new Set(), slamming: false, slamQueued: false,
       hitstunT: 0, shieldT: 0, giantT: 0, lastCmdT: -99, cmdT: -99, aiT: rand(0.5, 1.5),
       lastHitBy: null, lastHitT: -99, blinkT: rand(1, 4), kos: 0, koTimes: [], trail: [],
       spawned: false, hurtT: 0, booT: -99, deathT: 0, crown: false,
     };
   }
-
   function addBlob(user, display, color, isBot, sub) {
     if (G.byUser.has(user)) return G.byUser.get(user);
     if (G.blobs.length >= cfg.maxPlayers) return null;
@@ -69,19 +97,16 @@
     G.blobs.push(b); G.byUser.set(user, b);
     return b;
   }
-  function removeBlob(b) {
-    G.blobs.splice(G.blobs.indexOf(b), 1); G.byUser.delete(b.user);
-  }
+  function removeBlob(b) { G.blobs.splice(G.blobs.indexOf(b), 1); G.byUser.delete(b.user); }
   const humans = () => G.blobs.filter(b => !b.isBot);
 
-  // filler bots so the arena is never empty (cold-start problem for small streams)
   function syncBots() {
     if (G.state !== 'lobby') return;
     const want = Math.max(0, cfg.fillBots - humans().length);
-    let bots = G.blobs.filter(b => b.isBot);
+    const bots = G.blobs.filter(b => b.isBot);
     while (bots.length > want) {
-      const b = bots.pop();
-      fx.burst(b.x, b.y, 18, { color: b.color, speed: 400, size: 8 }); sfx.pop();
+      const b = bots.pop(), p = sp(b);
+      fx.burst(p.x, p.y, 18, { color: b.color, speed: 400, size: 8 }); sfx.pop();
       removeBlob(b);
     }
     let i = 0;
@@ -90,32 +115,31 @@
       bots.push(addBlob('bot:' + name, name + ' [CPU]', '', true));
     }
   }
-
-  function respawnInLobby(b) {
-    b.x = G.plat.cx + rand(-G.plat.half + 80, G.plat.half - 80); b.y = rand(-200, -60);
-    b.vx = 0; b.vy = 0; b.dmg = 0; b.spawned = false; b.hitstunT = 0; b.slamming = false;
+  function spawnDrop(b, z = rand(500, 900)) {
+    const s = randomTileSpot();
+    b.x = s.x; b.y = s.y; b.z = z; b.vx = 0; b.vy = 0; b.vz = 0;
+    b.dmg = 0; b.spawned = false; b.hitstunT = 0; b.slamming = false; b.onGround = false; b.trail.length = 0;
   }
 
   // ---------------- commands ----------------
   const CMDS = {
     join: 'join', play: 'join',
-    jump: 'jump', up: 'jump', w: 'jump',
-    left: 'left', l: 'left', a: 'left',
-    right: 'right', r: 'right', d: 'right',
-    slam: 'slam', down: 'slam', s: 'slam',
+    jump: 'jump', j: 'jump', hop: 'jump',
+    dash: 'dash', d: 'dash', attack: 'dash', charge: 'dash',
+    left: 'left', l: 'left', right: 'right', r: 'right', up: 'up', u: 'up', down: 'down',
+    slam: 'slam', s: 'slam',
     boo: 'boo',
   };
+  // screen directions → world floor directions
+  const DIRS = { right: [K, -K], left: [-K, K], up: [-K, -K], down: [K, K] };
 
   G.chat = function (m) {
-    // hype meter fills from ANY chat (rate-limited per user)
     const last = G.hypeCool.get(m.user) || -99;
     if (G.now - last > 2) { G.hypeCool.set(m.user, G.now); addHype(1); }
 
     const words = (m.text || '').trim().toLowerCase().split(/\s+/);
-    // first "!command" anywhere (so "Cheer100 !slam" works), else the first word
     const first = words.find(w => w.startsWith('!')) || words[0] || '';
     const word = first.replace(/^!/, '');
-    // single letters only count with "!" so normal chat doesn't move blobs
     const cmd = (word.length > 1 || first.startsWith('!')) ? CMDS[word] : null;
 
     if (m.mod && first === '!bb') return modCommand(words[1]);
@@ -129,7 +153,6 @@
       return;
     }
     if (!b) {
-      // typing any action command auto-joins in the lobby: zero friction
       if (G.state === 'lobby') b = join(m); else return;
       if (!b) return;
     }
@@ -139,9 +162,9 @@
   function join(m) {
     const b = addBlob(m.user, m.display, m.color, false, m.sub);
     if (!b) return null;
-    sfx.join();
-    syncBots();
-    fx.text(b.x, 120, m.display + ' joined!', { size: 30, color: b.color, life: 1.2 });
+    sfx.join(); syncBots();
+    const p = proj(b.x, b.y, 0);
+    fx.text(p.x, 140, m.display + ' joined!', { size: 30, color: b.color, life: 1.2 });
     return b;
   }
 
@@ -150,53 +173,87 @@
       if (G.now - b.cmdT < cfg.cmdCooldown && cmd !== 'boo') return;
       b.cmdT = G.now; b.lastCmdT = G.now;
     }
-    if (G.state === 'countdown' || G.state === 'victory' && !b.alive) return;
-    if (!b.alive) {
-      if (cmd === 'boo' || human) boo(b);
-      return;
-    }
+    if (G.state === 'countdown' || (G.state === 'victory' && !b.alive)) return;
+    if (!b.alive) { boo(b); return; }
     if (cmd === 'jump') jump(b);
-    else if (cmd === 'left') dash(b, -1);
-    else if (cmd === 'right') dash(b, 1);
+    else if (cmd === 'dash') autoDash(b);
+    else if (DIRS[cmd]) dash(b, DIRS[cmd][0], DIRS[cmd][1]);
     else if (cmd === 'slam') slam(b);
   }
 
   function jump(b) {
     const k = b.giantT > 0 ? 0.85 : 1;
-    if (b.onGround) { b.vy = -1250 * k; dust(b, 10); }
-    else if (b.airJumps > 0) {
-      b.airJumps--; b.vy = -1100 * k;
-      fx.ring(b.x, b.y + b.r, b.r * 1.6, b.color, 0.3, 6);
+    const p = proj(b.x, b.y, b.z);
+    if (b.onGround) { b.vz = 950 * k; dust(b, 10); }
+    else if (b.airJumps > 0 && b.z > -170) {
+      b.airJumps--; b.vz = 840 * k;
+      fx.ring(p.x, p.y, b.r * 1.8, b.color, 0.3, 6, true);
     } else return;
     b.onGround = false; b.slamming = false;
     b.sx = 0.65; b.sy = 1.4; sfx.jump();
   }
-  function dash(b, dir) {
-    if (!b.onGround) { if (b.airDash <= 0) return; b.airDash--; b.vy = Math.min(b.vy, -260); }
-    b.facing = dir; b.vx = dir * (b.onGround ? 950 : 1100) * (b.giantT > 0 ? 0.8 : 1);
+  function dash(b, dx, dy) {
+    if (!b.onGround) { if (b.airDash <= 0) return; b.airDash--; b.vz = Math.max(b.vz, 260); }
+    const spd = (b.onGround ? 780 : 880) * (b.giantT > 0 ? 0.8 : 1);
+    b.vx = dx * spd; b.vy = dy * spd;
+    const sdx = dx - dy; if (Math.abs(sdx) > 0.1) b.facing = Math.sign(sdx);
     b.attackT = 0.3; b.hitList.clear(); b.slamming = false;
     b.sx = 1.45; b.sy = 0.7; sfx.dash();
-    fx.burst(b.x - dir * b.r, b.y + b.r * 0.6, 8, { color: '#ffffffaa', speed: 250, angle: dir > 0 ? Math.PI : 0, spread: 1, size: 7, gravity: -100 });
+    const p = proj(b.x, b.y, b.z + b.r * 0.4);
+    fx.burst(p.x, p.y, 8, { color: '#ffffffaa', speed: 250, angle: Math.atan2(-(dx + dy) * 0.5, -(dx - dy)), spread: 1, size: 7, gravity: -100 });
+  }
+  function dashToward(b, tx, ty) {
+    const dx = tx - b.x, dy = ty - b.y, d = Math.hypot(dx, dy) || 1;
+    dash(b, dx / d, dy / d);
+  }
+  function nearestRival(b, maxD = 1e9) {
+    let best = null, bd = maxD;
+    for (const o of G.blobs) if (o !== b && o.alive) { const d = Math.hypot(o.x - b.x, o.y - b.y) + Math.abs(o.z - b.z) * 0.5; if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  function unsafe(b) { // over the void, on a cracking tile, or about to step off
+    const t = tileAt(b.x, b.y);
+    if (!t || t.warnT > 0) return true;
+    for (const [ox, oy] of [[45, 0], [-45, 0], [0, 45], [0, -45]]) if (!tileAt(b.x + ox, b.y + oy)) return true;
+    return false;
+  }
+  // "!dash": attack the nearest rival, unless you're in danger — then dash back to safety
+  function autoDash(b) {
+    if (unsafe(b)) { const s = safestSpot(b); dashToward(b, s.x, s.y); return; }
+    const r = nearestRival(b, 650);
+    if (r) dashToward(b, r.x, r.y);
+    else dashToward(b, C + rand(-80, 80), C + rand(-80, 80));
+  }
+  function safestSpot(b) {
+    // nearest solid, non-warned tile center, biased toward the middle
+    let best = null, bd = 1e9;
+    for (const t of tiles) {
+      if (!t.alive || t.warnT > 0) continue;
+      const x = (t.i + 0.5) * T, y = (t.j + 0.5) * T;
+      const d = Math.hypot(x - b.x, y - b.y) + Math.hypot(x - C, y - C) * 0.35;
+      if (d < bd) { bd = d; best = { x, y }; }
+    }
+    return best || { x: C, y: C };
   }
   function slam(b) {
     if (b.slamming) return;
-    if (b.onGround) { b.vy = -800; b.onGround = false; b.slamQueued = true; b.sx = 0.7; b.sy = 1.3; sfx.jump(); return; }
+    if (b.onGround) { b.vz = 620; b.onGround = false; b.slamQueued = true; b.sx = 0.7; b.sy = 1.3; sfx.jump(); return; }
     startSlam(b);
   }
   function startSlam(b) {
-    b.slamming = true; b.slamQueued = false; b.vy = 2100; b.vx *= 0.25;
+    b.slamming = true; b.slamQueued = false; b.vz = -2000; b.vx *= 0.25; b.vy *= 0.25;
     b.attackT = 0.6; b.hitList.clear(); b.sx = 0.7; b.sy = 1.45; sfx.dash();
   }
   function boo(b) {
     if (!b.ghost || G.now - b.booT < 3) return;
     b.booT = G.now;
-    let best = null, bd = 1e9;
-    for (const o of G.blobs) if (o.alive) { const d = Math.hypot(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; best = o; } }
-    fx.text(b.x, b.y - 40, 'BOO!', { size: 34, color: '#c9b8ff' }); sfx.boo();
-    if (best && bd < 600) {
-      const dir = sign(best.x - b.x);
-      best.vx += dir * 280; best.vy -= 120;
-      fx.burst(best.x, best.y, 8, { color: '#c9b8ff', speed: 200, size: 6, gravity: -200 });
+    const best = nearestRival(b, 500);
+    const p = sp(b);
+    fx.text(p.x, p.y - 40, 'BOO!', { size: 34, color: '#c9b8ff' }); sfx.boo();
+    if (best) {
+      const dx = best.x - b.x, dy = best.y - b.y, d = Math.hypot(dx, dy) || 1;
+      best.vx += dx / d * 260; best.vy += dy / d * 260; best.vz += 150;
+      const q = sp(best); fx.burst(q.x, q.y, 8, { color: '#c9b8ff', speed: 200, size: 6, gravity: -200 });
     }
   }
 
@@ -209,108 +266,106 @@
   // ---------------- AI (bots + idle humans) ----------------
   function ai(b, dt) {
     if (!b.alive) return;
-    const activeHuman = !b.isBot && G.now - b.lastCmdT < 6;
-    if (activeHuman) return; // active humans steer themselves; idle ones get a lazy autopilot
+    if (!b.isBot && G.now - b.lastCmdT < 6) return; // active humans steer themselves
     b.aiT -= dt;
-    const off = Math.abs(b.x - G.plat.cx) > G.plat.half - 10;
-    const below = b.y > PY - 10;
-    // recovery is urgent, but humans' autopilot is lazier than typing yourself
-    if (off && !b.onGround && (b.vy > 0 || below) && b.aiT < 0.4) {
-      const dir = sign(G.plat.cx - b.x);
-      if (b.airJumps > 0 && Math.random() < (b.isBot ? 0.9 : 0.6)) jump(b);
-      else if (b.airDash > 0 && Math.random() < 0.8) dash(b, dir);
-      b.aiT = rand(0.25, 0.5);
+    const overVoid = !tileAt(b.x, b.y);
+    if (overVoid && !b.onGround && (b.vz < 0 || b.z < 0) && b.aiT < 0.4) {
+      const s = safestSpot(b);
+      if (b.airDash > 0 && Math.random() < 0.7) dashToward(b, s.x, s.y);
+      else if (b.airJumps > 0 && Math.random() < (b.isBot ? 0.9 : 0.6)) jump(b);
+      b.aiT = rand(0.2, 0.45);
       return;
     }
     if (b.aiT > 0) return;
     b.aiT = b.isBot ? rand(0.7, 1.6) : rand(1.4, 2.8);
     if (G.state === 'countdown') return;
-    const edge = Math.abs(b.x - G.plat.cx) > G.plat.half - 90;
-    if (edge && b.onGround) { dash(b, sign(G.plat.cx - b.x)); return; }
-    let near = null, nd = 1e9;
-    for (const o of G.blobs) if (o !== b && o.alive) { const d = Math.abs(o.x - b.x) + Math.abs(o.y - b.y) * 0.5; if (d < nd) { nd = d; near = o; } }
+    if (b.onGround && unsafe(b)) { const s = safestSpot(b); dashToward(b, s.x, s.y); return; }
+    const near = nearestRival(b, 360);
     const r = Math.random();
-    if (near && nd < 420 && r < 0.55) {
-      if (!b.onGround && near.y > b.y + 40 && Math.abs(near.x - b.x) < 80) slam(b);
-      else dash(b, sign(near.x - b.x));
+    if (near && r < 0.55) {
+      if (!b.onGround && b.z > near.z + 60 && Math.hypot(near.x - b.x, near.y - b.y) < 90) slam(b);
+      else dashToward(b, near.x, near.y);
     } else if (r < 0.75) jump(b);
     else if (r < 0.85 && b.onGround) slam(b);
   }
 
   // ---------------- combat ----------------
+  // att: attacker blob (or pseudo {x,y,z}); ox,oy: impact origin on the floor
   function hit(att, tgt, power, ox, oy) {
     if (!tgt.alive || G.state === 'countdown') return;
     if (G.state === 'victory') power *= 0.6;
-    const nx = ox ?? att.x, ny = oy ?? att.y;
+    ox = ox ?? att.x; oy = oy ?? att.y;
+    const tp = sp(tgt);
     if (tgt.shieldT > 0) {
       tgt.shieldT = 0; sfx.shield();
-      fx.ring(tgt.x, tgt.y, tgt.r * 2.4, '#7ff9ff', 0.4, 12);
-      fx.burst(tgt.x, tgt.y, 24, { color: ['#7ff9ff', '#ffffff'], speed: 600, size: 6 });
-      fx.text(tgt.x, tgt.y - tgt.r - 30, 'BLOCKED', { size: 30, color: '#7ff9ff' });
-      if (att.x !== undefined && att.vx !== undefined) { att.vx = -sign(tgt.x - nx) * 600; att.vy = -300; }
+      fx.ring(tp.x, tp.y, tgt.r * 2.4, '#7ff9ff', 0.4, 12);
+      fx.burst(tp.x, tp.y, 24, { color: ['#7ff9ff', '#ffffff'], speed: 600, size: 6 });
+      fx.text(tp.x, tp.y - tgt.r - 30, 'BLOCKED', { size: 30, color: '#7ff9ff' });
+      if (att.vx !== undefined) { const dx = att.x - tgt.x, dy = att.y - tgt.y, d = Math.hypot(dx, dy) || 1; att.vx = dx / d * 500; att.vy = dy / d * 500; att.vz = 300; }
       return;
     }
     const giantAtt = att.giantT > 0 ? 1.6 : 1, giantTgt = tgt.giantT > 0 ? 2.4 : 1;
     const add = Math.round(6 * power * giantAtt);
     tgt.dmg += add;
-    const kb = (260 + tgt.dmg * 11) * power * giantAtt * G.kbScale / giantTgt;
-    let dx = tgt.x - nx, dy = tgt.y - ny; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
-    if (Math.abs(dx) < 0.3) dx = 0.3 * (sign(dx) || att.facing || 1);
-    tgt.vx = dx * kb; tgt.vy = Math.min(dy * kb, 0) - kb * 0.45 - 220;
+    const kb = (200 + tgt.dmg * 8.5) * power * giantAtt * G.kbScale / giantTgt;
+    let dx = tgt.x - ox, dy = tgt.y - oy, d = Math.hypot(dx, dy);
+    if (d < 1) { const a = rand(0, 6.28); dx = Math.cos(a); dy = Math.sin(a); d = 1; }
+    tgt.vx = dx / d * kb; tgt.vy = dy / d * kb; tgt.vz = kb * 0.42 + 260;
     tgt.onGround = false; tgt.slamming = false;
     tgt.hitstunT = 0.25 + kb / 4500; tgt.hurtT = 0.4;
-    tgt.airJumps = 2; tgt.airDash = 1;        // always give the victim a chance to recover
+    tgt.airJumps = 2; tgt.airDash = 1;
     tgt.sx = 1.5; tgt.sy = 0.6;
-    if (att.vx !== undefined && att !== tgt) att.vx *= -0.25;
+    if (att.vx !== undefined && att !== tgt) { att.vx *= -0.25; att.vy *= -0.25; }
     tgt.lastHitBy = att.user ? att : null; tgt.lastHitT = G.now;
 
-    const big = kb > 1400;
-    fx.stop(Math.min(0.14, 0.035 + kb / 14000));
-    fx.shake(Math.min(0.7, kb / 3200));
-    const cx = (tgt.x + nx) / 2, cy = (tgt.y + ny) / 2;
+    const big = kb > 1100;
+    fx.stop(Math.min(0.14, 0.035 + kb / 11000));
+    fx.shake(Math.min(0.7, kb / 2600));
+    const op = proj(ox, oy, tgt.z + tgt.r);
+    const cx = (tp.x + op.x) / 2, cy = (tp.y + op.y) / 2;
     fx.burst(cx, cy, big ? 26 : 14, { color: ['#fff', '#ffe066', tgt.color], speed: big ? 900 : 600, size: 7, gravity: 300 });
     fx.burst(cx, cy, big ? 6 : 3, { color: '#fff', speed: 500, size: 14, shape: 'star', gravity: 0, life: 0.4 });
     fx.ring(cx, cy, big ? 120 : 70, '#fff', 0.25, 8);
-    fx.text(tgt.x, tgt.y - tgt.r - 20, '+' + add + '%', { size: big ? 46 : 34, color: dmgColor(tgt.dmg) });
+    fx.text(tp.x, tp.y - tgt.r - 20, '+' + add + '%', { size: big ? 46 : 34, color: dmgColor(tgt.dmg) });
     if (big) { fx.flash(0.18); fx.text(cx, cy - 60, ['SMASH!', 'BONK!', 'WHAM!', 'POW!'][(Math.random() * 4) | 0], { size: 60, color: '#ffd23f' }); }
     sfx.hit(big ? 1.4 : 1);
   }
 
-  function dmgColor(d) {
-    if (d < 40) return '#ffffff';
-    if (d < 80) return '#ffe066';
-    if (d < 120) return '#ff9a3c';
-    return '#ff3b5c';
-  }
+  function dmgColor(d) { return d < 40 ? '#ffffff' : d < 80 ? '#ffe066' : d < 120 ? '#ff9a3c' : '#ff3b5c'; }
   G.dmgColor = dmgColor;
 
   function dust(b, n) {
-    fx.burst(b.x, b.y + b.r, n, { color: '#e8dcc8', speed: 260, size: 9, gravity: -60, spread: Math.PI * 0.8, angle: -Math.PI / 2, life: 0.45, drag: 4 });
+    const p = proj(b.x, b.y, b.z);
+    fx.burst(p.x, p.y, n, { color: '#e8dcc8', speed: 260, size: 9, gravity: -60, spread: Math.PI * 0.8, angle: -Math.PI / 2, life: 0.45, drag: 4 });
   }
 
   function shockwave(b) {
-    const R = b.r * 5;
-    fx.ring(b.x, b.y + b.r, R, '#fff', 0.35, 14);
-    fx.ring(b.x, b.y + b.r, R * 0.6, b.color, 0.3, 10);
+    const R = b.r * 5.5, p = proj(b.x, b.y, b.z);
+    fx.ring(p.x, p.y, R * K * 1.4, '#fff', 0.35, 14, true);
+    fx.ring(p.x, p.y, R * K * 0.9, b.color, 0.3, 10, true);
     dust(b, 26); fx.shake(b.giantT > 0 ? 0.6 : 0.35); sfx.slam();
     for (const o of G.blobs) {
-      if (o === b || !o.alive) continue;
-      const d = Math.hypot(o.x - b.x, (o.y - b.y) * 1.5);
-      if (d < R) hit(b, o, 1.25 * (1 - d / R) + 0.5, b.x, b.y + b.r * 2);
+      if (o === b || !o.alive || Math.abs(o.z - b.z) > 120) continue;
+      const d = Math.hypot(o.x - b.x, o.y - b.y);
+      if (d < R) hit(b, o, 1.25 * (1 - d / R) + 0.5, b.x, b.y);
     }
+    // giant slams crack the floor
+    if (b.giantT > 0) breakTile(tileAt(b.x + rand(-T, T), b.y + rand(-T, T)), 1.2);
   }
 
   function ko(b) {
     if (!b.alive) return;
     b.alive = false; b.deathT = G.now;
-    const ex = clamp(b.x, 30, W - 30), ey = clamp(b.y, 30, H - 30);
+    const p = sp(b);
+    b.trail.length = 0;
+    const ex = clamp(p.x, 30, W - 30), ey = clamp(p.y, 30, H - 30);
     fx.burst(ex, ey, 50, { color: [b.color, '#fff', '#ffd23f'], speed: 1300, size: 11, gravity: 200, life: 1 });
     fx.burst(ex, ey, 10, { color: '#fff', speed: 700, size: 22, shape: 'star', gravity: 0, life: 0.7 });
     fx.ring(ex, ey, 260, b.color, 0.5, 20);
     fx.shake(0.55); fx.flash(0.25, b.color); sfx.ko();
 
-    if (G.state === 'countdown') { b.alive = true; respawnInLobby(b); return; } // no free eliminations before the bell
-    if (G.state === 'lobby') { setTimeout(() => { if (G.state === 'lobby' && G.byUser.get(b.user) === b) { b.alive = true; respawnInLobby(b); } }, 1200); return; }
+    if (G.state === 'countdown') { b.alive = true; spawnDrop(b); return; }
+    if (G.state === 'lobby') { setTimeout(() => { if (G.state === 'lobby' && G.byUser.get(b.user) === b) { b.alive = true; spawnDrop(b); } }, 1200); return; }
 
     const killer = b.lastHitBy && G.now - b.lastHitT < 5 ? b.lastHitBy : null;
     if (killer && killer !== b) {
@@ -327,10 +382,11 @@
     G.killfeed.length = Math.min(G.killfeed.length, 7);
 
     if (!b.isBot) {
-      // eliminated humans become ghosts: they keep typing (and can be revived by support)
       setTimeout(() => {
         if (G.byUser.get(b.user) !== b || b.alive) return;
-        b.ghost = true; b.x = rand(380, W - 380); b.y = rand(330, 600); b.vx = 0; b.vy = 0;
+        // ghosts haunt the void ring around the arena, out of the fight's way
+        const a = rand(0, Math.PI * 2), rr = SIZE * rand(0.78, 0.9);
+        b.ghost = true; b.x = C + Math.cos(a) * rr; b.y = C + Math.sin(a) * rr; b.z = rand(40, 160); b.vx = b.vy = b.vz = 0;
       }, 600);
     }
     checkEnd(b);
@@ -339,39 +395,30 @@
   function checkEnd(last) {
     if (G.state !== 'fight') return;
     const alive = G.blobs.filter(b => b.alive);
-    G.aliveCount = alive.length;
     if (alive.length === 2 && !G.showdown && G.startCount > 2) { G.showdown = true; fx.shout('FINAL SHOWDOWN', { color: '#ff3b6b', sub: alive[0].name + '  vs  ' + alive[1].name, dur: 1.8 }); }
     if (alive.length <= 1) {
-      const w = alive[0] || last;
       fx.slow(1.4, 0.2); fx.flash(0.5);
-      G.state = 'ending'; G.timer = 1.6; G.winner = w;
+      G.state = 'ending'; G.timer = 1.6; G.winner = alive[0] || last;
     }
   }
 
   // ---------------- support (bits / tips / subs) ----------------
-  // dollars: dollar-equivalent value; src: label like "500 bits" or "$5.00 tip"
   G.support = function (info, dollars, src) {
     let b = G.byUser.get(info.user);
     const effects = [];
     if (!b && (G.state === 'lobby' || dollars >= cfg.tierRevive)) {
       b = addBlob(info.user, info.display, info.color, false, info.sub);
-      if (b && G.state !== 'lobby') {
-        b.x = G.plat.cx + rand(-G.plat.half * 0.6, G.plat.half * 0.6); b.y = -80;
-        b.shieldT = 4; effects.push('DROPS IN!');
-      }
+      if (b && G.state !== 'lobby') { spawnDrop(b, 700); b.shieldT = 4; effects.push('DROPS IN!'); }
       if (b) syncBots();
     }
     if (b) {
       b.crown = true;
       if (dollars >= cfg.tierRevive) {
         if (!b.alive && G.state !== 'lobby') {
-          b.alive = true; b.ghost = false; b.dmg = 0; b.x = G.plat.cx + rand(-G.plat.half * 0.5, G.plat.half * 0.5); b.y = -80; b.vx = 0; b.vy = 0;
-          b.shieldT = 4; b.spawned = false; effects.push('REVIVED!');
+          b.alive = true; b.ghost = false; spawnDrop(b, 700);
+          b.shieldT = 4; effects.push('REVIVED!');
           fx.shout(b.name, { color: '#7dff8a', sub: 'IS BACK!', size: 110 });
-          G.aliveCount = G.blobs.filter(x => x.alive).length;
-        } else if (b.alive) {
-          b.shieldT = 12; b.dmg = 0; effects.push('SHIELD + HEAL'); sfx.shield();
-        }
+        } else if (b.alive) { b.shieldT = 12; b.dmg = 0; effects.push('SHIELD + HEAL'); sfx.shield(); }
       } else if (b.alive) { b.shieldT = Math.max(b.shieldT, 5); effects.push('SHIELD'); }
       if (dollars >= cfg.tierMeteor) {
         const n = clamp(3 + Math.floor(dollars - cfg.tierMeteor), 3, 12);
@@ -379,7 +426,8 @@
       }
       if (dollars >= cfg.tierGiant && b.alive) { b.giantT = 12; effects.push('GIANT MODE'); }
       if (dollars >= cfg.tierChaos) { armageddon(b); effects.push('ARMAGEDDON'); }
-      fx.confetti(b.alive ? b.x : W / 2, b.alive ? b.y : 300, 50 + dollars * 6);
+      const p = b.alive ? sp(b) : { x: W / 2, y: 300 };
+      fx.confetti(p.x, p.y, 50 + dollars * 6);
     }
     addHype(Math.ceil(dollars * 8));
     G.banners.push({ name: info.display, color: b ? b.color : '#fff', src, effects, t: 0, dur: 4.5 + Math.min(3, dollars * 0.2), big: dollars >= cfg.tierGiant });
@@ -390,14 +438,15 @@
     const rivals = G.blobs.filter(o => o.alive && o !== owner);
     for (let i = 0; i < n; i++) {
       const t = rivals.length ? rivals[(Math.random() * rivals.length) | 0] : null;
-      const x = t ? t.x + rand(-40, 40) : G.plat.cx + rand(-G.plat.half, G.plat.half);
-      G.meteors.push({ x, y: -120 - i * 60, vy: 0, warn: 0.9 + i * 0.35, owner, r: 34, trailT: 0 });
+      const s = t ? { x: t.x + rand(-30, 30), y: t.y + rand(-30, 30) } : randomTileSpot();
+      G.meteors.push({ x: s.x, y: s.y, z: 1500, vz: 0, warn: 0.9 + i * 0.35, owner, r: 30, trailT: 0 });
     }
   }
   function armageddon(owner) {
     fx.shout('ARMAGEDDON', { color: '#ff3b3b', sub: 'by ' + owner.name, dur: 2, now: true });
     fx.flash(0.8, '#ff3b3b'); fx.shake(1); sfx.boom();
-    for (const o of G.blobs) if (o.alive && o !== owner && o.onGround) { o.vy = -rand(900, 1500); o.vx = rand(-500, 500); o.onGround = false; o.dmg += 10; }
+    for (const o of G.blobs) if (o.alive && o !== owner && o.onGround) { o.vz = rand(700, 1100); o.vx = rand(-350, 350); o.vy = rand(-350, 350); o.onGround = false; o.dmg += 10; }
+    for (const t of tiles) if (t.alive) t.wob = 1;
     meteorStrike(owner, 14);
   }
 
@@ -424,19 +473,15 @@
     if (ev.id === 'mega') G.kbScale = 1.6;
     if (ev.id === 'meteors') meteorStrike({ user: null, name: 'CHAT' }, 10);
   }
-  function endHype() {
-    G.hypeEvent = null; G.gravityScale = 1; G.kbScale = 1; G.wind = 0;
-  }
+  function endHype() { G.hypeEvent = null; G.gravityScale = 1; G.kbScale = 1; G.windX = G.windY = 0; }
 
   // ---------------- round flow ----------------
   function toLobby() {
     G.state = 'lobby'; G.timer = cfg.lobby; G.winner = null; endHype(); G.meteors = [];
-    G.plat.half = START_HALF;
-    for (const b of [...G.blobs]) { if (b.isBot) removeBlob(b); }
-    for (const b of G.blobs) { b.alive = true; b.ghost = false; b.kos = 0; b.giantT = 0; respawnInLobby(b); }
-    for (const u of G.queued) {
-      if (!G.byUser.has(u)) addBlob(u, u, '', false);
-    }
+    restoreTiles();
+    for (const b of [...G.blobs]) if (b.isBot) removeBlob(b);
+    for (const b of G.blobs) { b.alive = true; b.ghost = false; b.kos = 0; b.giantT = 0; b.r = b.baseR; spawnDrop(b); }
+    for (const u of G.queued) if (!G.byUser.has(u)) addBlob(u, u, '', false);
     G.queued.clear();
     syncBots();
   }
@@ -447,16 +492,19 @@
     syncBots();
     G.round++;
     G.state = 'countdown'; G.timer = 3.99;
-    G.firstKO = false; G.showdown = false; G.suddenDeath = false; G.killfeed = [];
+    G.firstKO = false; G.showdown = false; G.suddenDeath = false; G.killfeed = []; G.nextRing = 0; G.meteors = [];
     endHype(); G.hype = Math.floor(G.hype / 2);
-    const list = G.blobs;
+    restoreTiles();
+    // spread everyone on a ring around the center
+    const list = G.blobs, n = list.length;
     list.forEach((b, i) => {
+      const a = (i / n) * Math.PI * 2, rr = n > 1 ? Math.min(SIZE * 0.36, 60 + n * 6) : 0;
       b.alive = true; b.ghost = false; b.dmg = 0; b.kos = 0; b.shieldT = 0; b.giantT = 0;
-      b.x = G.plat.cx - START_HALF + 80 + (i + 0.5) * ((START_HALF * 2 - 160) / list.length);
-      b.y = rand(-260, -60); b.vx = 0; b.vy = 0; b.spawned = false; b.slamming = false;
+      b.x = C + Math.cos(a) * rr; b.y = C + Math.sin(a) * rr; b.z = rand(400, 800);
+      b.vx = b.vy = b.vz = 0; b.spawned = false; b.slamming = false; b.onGround = false; b.trail.length = 0;
       if (!b.isBot) stat(b.user, b.name).games++;
     });
-    G.startCount = list.length; G.aliveCount = list.length;
+    G.startCount = n;
     sfx.beep(false);
   }
 
@@ -471,31 +519,28 @@
     G.state = 'victory'; G.timer = cfg.victoryTime;
     if (w) {
       w.alive = true; w.ghost = false; w.crown = true;
-      if (!w.isBot) {
-        const s = stat(w.user, w.name); s.wins++; s.streak = (s.streak || 0) + 1;
-      }
+      if (!w.isBot) { const s = stat(w.user, w.name); s.wins++; s.streak = (s.streak || 0) + 1; }
       for (const b of G.blobs) if (b !== w && !b.isBot) stat(b.user, b.name).streak = 0;
       saveStats();
       fx.confetti(W * 0.25, H, 120); fx.confetti(W * 0.75, H, 120); fx.confetti(W / 2, H * 0.7, 80);
       sfx.fanfare();
-      // winner floats to center stage
-      w.vx = 0; w.vy = -900;
     }
   }
 
   // ---------------- simulation ----------------
   G.update = function (dt) {
     G.now += dt;
-    const P = G.plat;
 
     if (G.hypeEvent) {
       G.hypeEvent.t -= dt;
-      if (G.hypeEvent.id === 'wind') G.wind = Math.sin(G.now * 1.1) * 1100;
+      if (G.hypeEvent.id === 'wind') { const a = G.now * 0.6; G.windX = Math.cos(a) * 900; G.windY = Math.sin(a) * 900; }
       if (G.hypeEvent.t <= 0) endHype();
     }
 
-    // state machine
     if (G.state === 'lobby') {
+      // the lobby floor heals itself
+      G.regenT -= dt;
+      if (G.regenT <= 0) { G.regenT = 3; for (const t of tiles) if (!t.alive && t.gone) { t.alive = true; t.gone = false; t.fall = 0; t.wob = 0.5; } }
       if (humans().length >= cfg.minPlayers) {
         const prev = Math.ceil(G.timer);
         G.timer -= dt;
@@ -511,19 +556,13 @@
     } else if (G.state === 'fight') {
       G.timer -= dt;
       const elapsed = cfg.roundTime - G.timer;
-      // the arena shrinks — keeps rounds short and forces action
-      if (elapsed > 12) {
-        const k = clamp((elapsed - 12) / (cfg.roundTime - 12), 0, 1);
-        const target = START_HALF - (START_HALF - MIN_HALF) * k;
-        if (target < P.half) {
-          P.half = target;
-          P.crumbleT -= dt;
-          if (P.crumbleT <= 0) {
-            P.crumbleT = 0.12;
-            for (const s of [-1, 1]) fx.burst(P.cx + s * P.half, PY + rand(0, PLAT_THICK), 2, { color: ['#7a6a8a', '#5d4f6e', '#67c96b'], speed: 120, size: 12, gravity: 1400, shape: 'rect', life: 1.4, drag: 0.5 });
-            if (Math.random() < 0.15) sfx.crumble();
-          }
-        }
+      // the arena crumbles from the outside in, one ring at a time (4 rings, center 4x4 survives)
+      const ringAt = k => 12 + k * (cfg.roundTime - 12) / 4.5;
+      if (G.nextRing < 4 && elapsed >= ringAt(G.nextRing)) {
+        const k = G.nextRing++;
+        for (const t of tiles) if (t.ring === k) breakTile(t, 2.2 + rand(0, 1.4));
+        fx.shout('THE ARENA CRUMBLES', { color: '#ff9a3c', dur: 1.2, size: 90 });
+        fx.shake(0.3);
       }
       if (G.timer <= 0) {
         if (!G.suddenDeath) { G.suddenDeath = true; fx.shout('SUDDEN DEATH', { color: '#ff3b3b', sub: 'meteors incoming', now: true }); G.kbScale = 1.5; }
@@ -540,29 +579,38 @@
       if (G.timer <= 0) toLobby();
     }
 
+    // tiles: warning shake → fall
+    for (const t of tiles) {
+      t.wob = Math.max(0, t.wob - dt * 2);
+      if (t.warnT > 0) { t.warnT -= dt; if (t.warnT <= 0) dropTile(t); }
+      else if (!t.alive && !t.gone) { t.fallV += 1800 * dt; t.fall += t.fallV * dt; if (t.fall > 900) t.gone = true; }
+    }
+
     // meteors
     for (const m of G.meteors) {
       if (m.warn > 0) { m.warn -= dt; if (m.warn <= 0) sfx.meteorFall(); continue; }
-      m.vy += 3000 * dt; m.y += m.vy * dt;
+      m.vz -= 3200 * dt; m.z += m.vz * dt;
       m.trailT -= dt;
-      if (m.trailT <= 0) { m.trailT = 0.016; fx.burst(m.x, m.y - 20, 2, { color: ['#ff9a3c', '#ffd23f', '#ff3b3b'], speed: 120, size: 14, gravity: -300, life: 0.4 }); }
-      let boom = m.y + m.r >= PY && Math.abs(m.x - P.cx) <= P.half;
-      if (!boom) for (const o of G.blobs) if (o.alive && o !== m.owner && Math.hypot(o.x - m.x, o.y - m.y) < o.r + m.r) { boom = true; break; }
-      if (boom || m.y > H + 100) {
+      const p = proj(m.x, m.y, m.z);
+      if (m.trailT <= 0) { m.trailT = 0.016; fx.burst(p.x, p.y - 20, 2, { color: ['#ff9a3c', '#ffd23f', '#ff3b3b'], speed: 120, size: 14, gravity: -300, life: 0.4 }); }
+      let boom = m.z <= 0 && m.z > -60 && tileAt(m.x, m.y);
+      if (!boom) for (const o of G.blobs) if (o.alive && o !== m.owner && Math.hypot(o.x - m.x, o.y - m.y, o.z + o.r - m.z) < o.r + m.r) { boom = true; break; }
+      if (boom || m.z < -600) {
         m.dead = true;
-        if (boom) {
-          fx.burst(m.x, m.y, 40, { color: ['#ff9a3c', '#ffd23f', '#ff3b3b', '#fff'], speed: 1000, size: 12, life: 0.8 });
-          fx.burst(m.x, m.y, 14, { color: '#5d4f6e', speed: 700, size: 12, shape: 'rect', gravity: 1500, life: 1.2 });
-          fx.ring(m.x, m.y, 200, '#ffd23f', 0.4, 18); fx.shake(0.5); fx.flash(0.15, '#ff9a3c'); sfx.boom();
-          const src = { user: null, x: m.x, y: m.y, facing: 1 }; // pseudo attacker: no recoil on the owner
-          for (const o of G.blobs) {
-            if (!o.alive || o === m.owner) continue;
-            const d = Math.hypot(o.x - m.x, o.y - m.y);
-            if (d < 170) {
-              const before = o.lastHitBy;
-              hit(src, o, 1.5 * (1 - d / 170) + 0.6, m.x, m.y + 30);
-              o.lastHitBy = m.owner && m.owner.user ? m.owner : before;
-            }
+        if (!boom) continue;
+        fx.burst(p.x, p.y, 40, { color: ['#ff9a3c', '#ffd23f', '#ff3b3b', '#fff'], speed: 1000, size: 12, life: 0.8 });
+        fx.burst(p.x, p.y, 14, { color: '#5d4f6e', speed: 700, size: 12, shape: 'rect', gravity: 1500, life: 1.2 });
+        fx.ring(p.x, p.y, 200, '#ffd23f', 0.4, 18, true); fx.shake(0.5); fx.flash(0.15, '#ff9a3c'); sfx.boom();
+        // meteors punch holes in the arena
+        if (m.z <= 10 && Math.random() < 0.7) breakTile(tileAt(m.x, m.y), 0);
+        const src = { user: null, x: m.x, y: m.y, z: m.z };
+        for (const o of G.blobs) {
+          if (!o.alive || o === m.owner) continue;
+          const d = Math.hypot(o.x - m.x, o.y - m.y);
+          if (d < 160 && Math.abs(o.z - m.z) < 220) {
+            const before = o.lastHitBy;
+            hit(src, o, 1.5 * (1 - d / 160) + 0.6, m.x, m.y);
+            o.lastHitBy = m.owner && m.owner.user ? m.owner : before;
           }
         }
       }
@@ -572,7 +620,6 @@
     // blobs
     const live = G.blobs;
     for (const b of live) {
-      // idle squash recovery (springy)
       b.sx += (1 - b.sx) * Math.min(1, dt * 12); b.sy += (1 - b.sy) * Math.min(1, dt * 12);
       b.blinkT -= dt; if (b.blinkT < -0.12) b.blinkT = rand(2, 5);
       b.hurtT -= dt; b.shieldT -= dt; b.giantT -= dt; b.attackT -= dt; b.hitstunT -= dt;
@@ -580,48 +627,45 @@
       b.r += (targetR - b.r) * Math.min(1, dt * 6);
 
       if (!b.alive) {
-        if (b.ghost) { // drift
-          b.x += Math.sin(G.now * 0.7 + b.baseR * 7) * 40 * dt; b.y += Math.cos(G.now * 1.3 + b.x * 0.01) * 20 * dt;
-        }
+        if (b.ghost) { b.x += Math.sin(G.now * 0.7 + b.baseR * 7) * 30 * dt; b.y += Math.cos(G.now * 0.9 + b.x * 0.01) * 30 * dt; b.z += Math.sin(G.now * 2 + b.x) * 20 * dt; }
         continue;
       }
       if (G.state === 'victory' && b === G.winner) {
-        // float up to center stage
-        b.x += (W / 2 - b.x) * Math.min(1, dt * 3); b.y += (430 - b.y) * Math.min(1, dt * 3);
-        b.vx = 0; b.vy = 0; b.r += (b.baseR * 2.6 - b.r) * Math.min(1, dt * 4);
+        b.x += (C - b.x) * Math.min(1, dt * 3); b.y += (C - b.y) * Math.min(1, dt * 3); b.z += (200 - b.z) * Math.min(1, dt * 3);
+        b.vx = b.vy = b.vz = 0; b.r += (b.baseR * 2.6 - b.r) * Math.min(1, dt * 4);
         continue;
       }
 
       ai(b, dt);
 
-      if (b.slamQueued && b.vy >= 0) startSlam(b);
-      b.vy += GRAV * G.gravityScale * dt * (b.slamming ? 0 : 1);
-      b.vx += G.wind * dt * (b.onGround ? 0.4 : 1);
-      if (b.onGround) b.vx *= Math.exp(-(b.hitstunT > 0 ? 1.5 : 7) * dt);
-      else b.vx *= Math.exp(-0.6 * dt);
-      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.slamQueued && b.vz <= 0) startSlam(b);
+      if (!b.slamming) b.vz -= GRAV * G.gravityScale * dt;
+      const wk = b.onGround ? 0.4 : 1;
+      b.vx += G.windX * dt * wk; b.vy += G.windY * dt * wk;
+      const fr = Math.exp(-(b.onGround ? (b.hitstunT > 0 ? 1.5 : 6.5) : 0.6) * dt);
+      b.vx *= fr; b.vy *= fr;
+      const px = b.x, py = b.y;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
 
-      // trail for fast blobs
-      const spd = Math.hypot(b.vx, b.vy);
-      if (spd > 900 || b.attackT > 0) { b.trail.push({ x: b.x, y: b.y, r: b.r }); if (b.trail.length > 8) b.trail.shift(); }
+      // trail
+      const spd = Math.hypot(b.vx, b.vy, b.vz);
+      if (spd > 800 || b.attackT > 0) { b.trail.push({ x: b.x, y: b.y, z: b.z, r: b.r }); if (b.trail.length > 8) b.trail.shift(); }
       else if (b.trail.length) b.trail.shift();
-      if (b.hitstunT > 0 && spd > 1200 && Math.random() < 0.6) fx.burst(b.x, b.y, 1, { color: '#ffffffcc', speed: 40, size: b.r * 0.5, gravity: 0, life: 0.3 });
+      if (b.hitstunT > 0 && spd > 1000 && Math.random() < 0.6) { const p = sp(b); fx.burst(p.x, p.y, 1, { color: '#ffffffcc', speed: 40, size: b.r * 0.5, gravity: 0, life: 0.3 }); }
 
-      // platform collision
-      const over = Math.abs(b.x - P.cx) <= P.half + b.r * 0.2;
+      // below floor level, tiles are solid walls (no clipping back up through the side)
+      if (b.z < -20 && tileAt(b.x, b.y)) { b.x = px; b.y = py; b.vx *= -0.3; b.vy *= -0.3; }
+
       const wasGround = b.onGround;
       b.onGround = false;
-      if (over && b.vy >= 0 && b.y + b.r >= PY && b.y + b.r - b.vy * dt - 2 <= PY + 6) {
-        b.y = PY - b.r;
+      if (b.vz <= 0 && b.z <= 0 && b.z > -30 && tileAt(b.x, b.y)) {
+        b.z = 0;
         if (!wasGround) land(b);
-        b.vy = 0; b.onGround = true; b.airJumps = 2; b.airDash = 1;
-      } else if (b.y + b.r > PY + 6 && b.y - b.r < PY + PLAT_THICK && Math.abs(b.x - P.cx) < P.half + b.r) {
-        // hit the slab's side: push out
-        const s = sign(b.x - P.cx); b.x = P.cx + s * (P.half + b.r); b.vx = s * Math.abs(b.vx) * 0.3;
+        b.vz = 0; b.onGround = true; b.airJumps = 2; b.airDash = 1;
       }
 
-      // blast zones
-      if (b.y > H + 120 || b.x < -160 || b.x > W + 160 || b.y < -700) ko(b);
+      // blast zones: fell into the void, or launched off-screen
+      if (b.z < -480 || b.z > 1700 || Math.hypot(b.x - C, b.y - C) > 1500) ko(b);
     }
 
     // blob vs blob
@@ -629,8 +673,8 @@
       const a = live[i]; if (!a.alive) continue;
       for (let j = i + 1; j < live.length; j++) {
         const b = live[j]; if (!b.alive) continue;
-        const dx = b.x - a.x, dy = b.y - a.y, rr = a.r + b.r;
-        if (dx > rr || dx < -rr || dy > rr || dy < -rr) continue;
+        const rr = a.r + b.r, dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+        if (dx > rr || dx < -rr || dy > rr || dy < -rr || dz > rr * 1.2 || dz < -rr * 1.2) continue;
         const d = Math.hypot(dx, dy) || 0.01;
         if (d >= rr) continue;
         const ov = rr - d, nx = dx / d, ny = dy / d;
@@ -640,29 +684,32 @@
         const aAtk = a.attackT > 0 && !a.hitList.has(b), bAtk = b.attackT > 0 && !b.hitList.has(a);
         if (aAtk) { a.hitList.add(b); hit(a, b, a.slamming ? 1.3 : 1); }
         if (bAtk) { b.hitList.add(a); hit(b, a, b.slamming ? 1.3 : 1); }
-        if (!aAtk && !bAtk) { // soft jelly bump
+        if (!aAtk && !bAtk) {
           const rel = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-          if (rel < 0) { const imp = -rel * 0.6; a.vx -= nx * imp * (mb / mt); b.vx += nx * imp * (ma / mt); }
-          a.sx = 1 + Math.abs(ny) * 0.15; b.sx = 1 + Math.abs(ny) * 0.15;
+          if (rel < 0) {
+            const imp = -rel * 0.6;
+            a.vx -= nx * imp * (mb / mt); a.vy -= ny * imp * (mb / mt);
+            b.vx += nx * imp * (ma / mt); b.vy += ny * imp * (ma / mt);
+          }
+          a.sx = 1.12; b.sx = 1.12;
         }
       }
     }
 
-    // banners
     if (G.banners.length) { G.banners[0].t += dt; if (G.banners[0].t > G.banners[0].dur) G.banners.shift(); }
   };
 
   function land(b) {
-    const impact = b.vy;
+    const impact = -b.vz;
     if (b.slamming) { b.slamming = false; b.attackT = 0; shockwave(b); b.sx = 1.7; b.sy = 0.45; return; }
-    const k = clamp(impact / 2200, 0, 1);
+    const k = clamp(impact / 1800, 0, 1);
     b.sx = 1 + k * 0.6; b.sy = 1 - k * 0.45;
-    if (!b.spawned) { b.spawned = true; dust(b, 14); sfx.pop(); fx.ring(b.x, PY, 60, '#fff', 0.3, 5); }
-    else if (impact > 700) { dust(b, 6); sfx.land(); }
-    if (impact > 1500) fx.shake(0.12);
+    const p = proj(b.x, b.y, 0);
+    if (!b.spawned) { b.spawned = true; dust(b, 14); sfx.pop(); fx.ring(p.x, p.y, 60, '#fff', 0.3, 5, true); }
+    else if (impact > 600) { dust(b, 6); sfx.land(); }
+    if (impact > 1300) { fx.shake(0.12); const t = tileAt(b.x, b.y); if (t) t.wob = Math.max(t.wob, 0.6); }
   }
 
-  // public hooks for testing/demo
   G.act = act; G.join = join; G.syncBots = syncBots; G.triggerHype = triggerHype; G.modCommand = modCommand;
   syncBots();
 })();

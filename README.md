@@ -1,7 +1,7 @@
 # BLOB BRAWL — a Twitch chat battle royale
 
-Viewers type `!join` and drop into a floating arena as a squishy blob with their name on it.
-Chat fights by typing commands. The arena crumbles. The last blob standing wins, and its win is saved to a leaderboard.
+Viewers type `!join` and drop into a floating **isometric** tile arena as a squishy blob with their name on it.
+Chat fights by typing commands. The arena crumbles from the edges inward, tile by tile, and meteors punch holes in it. The last blob standing wins, and its win is saved to a leaderboard.
 Bits, tips and subs trigger revives, meteor strikes, giant mode and armageddon, live on stream.
 
 It runs as a single web page, loaded as an **OBS Browser Source**. There is no install, no build step and no server.
@@ -26,10 +26,11 @@ You can also run `node serve.js` and open http://localhost:8080/?demo=1.
 | Command | What it does |
 |---|---|
 | `!join` (or `!play`) | Enter the next brawl. Typing any action command in the lobby also joins you. |
-| `!jump` / `!w` | Jump. In the air you get **two** extra jumps, which is how you recover after a hit. |
-| `!left` `!right` / `!a` `!d` | Dash attack. Also works once in the air. |
-| `!slam` / `!s` | Ground pound with a shockwave. On the ground it hops first. |
-| `!boo` | When you're knocked out, your ghost haunts and pushes the nearest blob. |
+| `!dash` / `!d` | **Auto-aimed** dash attack at the nearest rival. If you're over the void or on a cracking tile, it dashes you back to safety instead. One command does the right thing. |
+| `!jump` / `!j` | Jump. In the air you get **two** extra jumps, which is how you recover after a hit. |
+| `!left` `!right` `!up` `!down` | Directional dash (screen directions) for players who want precise control. |
+| `!slam` / `!s` | Ground pound with a shockwave. On the ground it hops first. Giant slams crack tiles. |
+| `!boo` | When you're knocked out, your ghost haunts the void around the arena and pushes the nearest blob. |
 | `!bb start` / `!bb reset` / `!bb bots` | Mods and the broadcaster only. |
 
 Blobs whose owner hasn't typed for 6 seconds get a lazy autopilot. Lurkers still take part, but **typing always beats idling**.
@@ -79,7 +80,7 @@ This is an original game built on patterns that have proven themselves in chat-d
 - **Slow motion** on the final KO, then winner god rays and a fanfare.
 - Announcer callouts with elastic pop-in: FIRST BONK, DOUBLE BONK, RAMPAGE, FINAL SHOWDOWN, SUDDEN DEATH.
 - Expressive faces: eyes track velocity, blinks, X-eyes when hurt, angry brows when attacking, cheeks.
-- A crumbling arena with flashing red edges and a sky that shifts toward red as danger rises.
+- A 2:1 isometric tile arena: outer rings shake, flash red and crack, then fall away in waves. Meteors and giant slams punch holes, and the sky shifts toward red as the floor disappears.
 - Synthesized sound for every action (no audio files), rate-limited so 100 blobs never get too loud.
 
 ---
@@ -103,8 +104,8 @@ setup.html     URL builder + OBS instructions
 serve.js       optional zero-dependency local server (node serve.js)
 js/config.js   defaults; every value can be overridden via URL parameters
 js/chat.js     Twitch IRC (anonymous, read-only) + StreamElements Astro tips
-js/game.js     simulation: blobs, combat, rounds, support effects, hype
-js/render.js   world + HUD drawing
+js/game.js     3D simulation (x,y floor + z height), tile arena, combat, rounds, support effects, hype
+js/render.js   isometric projection, depth-sorted world, HUD
 js/fx.js       particles, shake, hit-stop, slow-mo, callouts
 js/audio.js    WebAudio synthesized SFX
 js/main.js     loop, event wiring, test keys, demo mode

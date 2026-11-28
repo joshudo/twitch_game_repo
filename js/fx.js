@@ -36,7 +36,7 @@
     confetti(x, y, n = 80) {
       this.burst(x, y, n, { color: ['#ff3b6b', '#ffd23f', '#3bceac', '#4d9fff', '#b46bff', '#fff'], speed: 1100, size: 10, life: 2.5, gravity: 700, shape: 'rect', spread: Math.PI * 0.9, angle: -Math.PI / 2, drag: 1.5 });
     },
-    ring(x, y, r, color = '#fff', life = 0.4, width = 10) { this.rings.push({ x, y, r, color, life, max: life, width }); },
+    ring(x, y, r, color = '#fff', life = 0.4, width = 10, flat = false) { this.rings.push({ x, y, r, color, life, max: life, width, flat }); },
     text(x, y, str, opt = {}) {
       this.texts.push({ x, y, str, color: opt.color || '#fff', size: opt.size || 40, life: opt.life || 0.9, max: opt.life || 0.9, vy: opt.vy ?? -160 });
     },
@@ -77,7 +77,8 @@
         const k = 1 - r.life / r.max;
         g.globalAlpha = 1 - k;
         g.strokeStyle = r.color; g.lineWidth = r.width * (1 - k) + 1;
-        g.beginPath(); g.arc(r.x, r.y, r.r * ease.outCubic(k), 0, Math.PI * 2); g.stroke();
+        const rad = r.r * ease.outCubic(k);
+        g.beginPath(); g.ellipse(r.x, r.y, rad, r.flat ? rad * 0.5 : rad, 0, 0, Math.PI * 2); g.stroke();
       }
       g.globalAlpha = 1;
       for (const p of this.particles) {

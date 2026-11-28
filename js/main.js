@@ -56,7 +56,7 @@
 
   // ---------------- demo mode: fake chatters ----------------
   if (cfg.demo) {
-    const actions = ['!jump', '!left', '!right', '!slam', '!jump', 'lol', 'POGGERS', 'go go go', '!boo'];
+    const actions = ['!dash', '!dash', '!jump', '!slam', '!left', '!up', 'lol', 'POGGERS', 'go go go', '!boo'];
     setInterval(() => {
       if (G.state === 'lobby' && G.blobs.filter(b => !b.isBot).length < 14 && Math.random() < 0.5) {
         BB.events.emit('message', Object.assign(fakeUser(), { text: '!join' }));
