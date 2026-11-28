@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Blob Brawl — Setup</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #160c28; --card: #24163f; --ink: #f3ecff; --muted: #b6a8d6; --pink: #ff6b9a; --gold: #ffd23f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
+    h1 { font-family: "Lilita One", sans-serif; font-size: 56px; margin: 0; letter-spacing: 1px; }
+    h1 span { color: var(--gold); } h1 b { color: var(--pink); font-weight: normal; }
+    h2 { font-family: "Lilita One", sans-serif; font-weight: normal; color: var(--gold); margin: 32px 0 8px; }
+    .card { background: var(--card); border-radius: 16px; padding: 20px 24px; margin-top: 16px; }
+    label { display: block; margin: 14px 0 4px; font-weight: 600; }
+    small { color: var(--muted); display: block; }
+    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #4a3a70; background: #120a22; color: var(--ink); font-size: 15px; }
+    input[type=checkbox] { width: auto; }
+    .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    textarea { width: 100%; height: 90px; padding: 10px; border-radius: 10px; background: #0d0718; color: #9effa8; border: 1px solid #4a3a70; font: 13px ui-monospace, monospace; }
+    button, .btn { display: inline-block; margin-top: 10px; margin-right: 8px; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--pink); color: #fff; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 15px; }
+    .btn.alt { background: #4a3a70; }
+    .warn { background: #3b1426; border-left: 4px solid var(--pink); padding: 10px 14px; border-radius: 8px; margin-top: 12px; }
+    ol li { margin: 6px 0; } code { background: #0d0718; padding: 2px 6px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1><b>BLOB</b> <span>BRAWL</span> setup</h1>
+  <p>Fill this in, copy the URL, and add it to OBS as a <b>Browser Source</b> (1920 × 1080). Everything is stored in the URL. Nothing is sent anywhere except Twitch chat and StreamElements.</p>
+
+  <div class="card">
+    <label>Twitch channel name</label>
+    <input id="channel" placeholder="yourchannel">
+    <small>Chat is read anonymously. No login needed.</small>
+
+    <label>StreamElements JWT token <span style="color:var(--muted)">(optional, for tips)</span></label>
+    <input id="se_token" type="password" placeholder="eyJhbGciOi...">
+    <small>StreamElements dashboard → your avatar → <b>Channel settings</b> → Show secrets → JWT Token.</small>
+    <div class="warn">The JWT is a password for your StreamElements account. Never show this page, the OBS source properties, or the generated URL on stream.</div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Round settings</h2>
+    <div class="row">
+      <div><label>Lobby (sec)</label><input id="lobby" type="number" value="45"></div>
+      <div><label>Round (sec)</label><input id="roundTime" type="number" value="100"></div>
+      <div><label>CPU fill</label><input id="fillBots" type="number" value="6"><small>0 = no bots</small></div>
+      <div><label>Volume</label><input id="volume" type="number" step="0.1" value="0.5"></div>
+    </div>
+    <label><input id="transparent" type="checkbox"> Transparent background (overlay on top of gameplay)</label>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Power-up prices</h2>
+    <small>Tips use these dollar values. Bits are converted at <b>bits per $1</b>. A sub counts as the sub value.</small>
+    <div class="row">
+      <div><label>Revive/Shield</label><input id="tierRevive" type="number" value="1"></div>
+      <div><label>Meteors</label><input id="tierMeteor" type="number" value="3"></div>
+      <div><label>Giant</label><input id="tierGiant" type="number" value="5"></div>
+      <div><label>Armageddon</label><input id="tierChaos" type="number" value="10"></div>
+    </div>
+    <div class="row3">
+      <div><label>Bits per $1</label><input id="bitsPerDollar" type="number" value="100"></div>
+      <div><label>Sub value ($)</label><input id="subValue" type="number" value="5"></div>
+      <div><label>Currency symbol</label><input id="currency" value="$"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">Your overlay URL</h2>
+    <textarea id="out" readonly></textarea>
+    <button id="copy">Copy URL</button>
+    <a class="btn alt" id="preview" target="_blank">Open preview</a>
+    <a class="btn alt" id="demo" target="_blank">Open demo (fake chat)</a>
+  </div>
+
+  <h2>Add it to OBS</h2>
+  <ol>
+    <li>Sources → <b>+</b> → <b>Browser</b>. Paste the URL. Width <code>1920</code>, height <code>1080</code>.</li>
+    <li>Tick <b>Control audio via OBS</b> so the game sounds go to your stream mix.</li>
+    <li>Moderators and you can type <code>!bb start</code>, <code>!bb reset</code> and <code>!bb bots</code> in chat.</li>
+    <li>To test, right-click the source → <b>Interact</b>, then press <code>J</code> join, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>H</code> hype, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+  </ol>
+</main>
+<script>
+  const ids = ['channel', 'se_token', 'lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'];
+  const defaults = {};
+  ids.forEach(id => defaults[id] = document.getElementById(id).value);
+  const base = location.href.replace(/setup\.html.*$/, 'index.html').replace(/\/$/, '/index.html');
+  function build(extra) {
+    const p = new URLSearchParams();
+    ids.forEach(id => { const v = document.getElementById(id).value.trim(); if (v && v !== defaults[id]) p.set(id, v); });
+    if (document.getElementById('transparent').checked) p.set('transparent', '1');
+    if (extra) for (const k in extra) p.set(k, extra[k]);
+    const q = p.toString();
+    return base + (q ? '?' + q : '');
+  }
+  function update() {
+    document.getElementById('out').value = build();
+    document.getElementById('preview').href = build();
+    const d = new URLSearchParams({ demo: 1, lobby: 15 });
+    document.getElementById('demo').href = base + '?' + d;
+  }
+  document.querySelectorAll('input').forEach(i => i.addEventListener('input', update));
+  document.getElementById('copy').onclick = () => {
+    const t = document.getElementById('out'); t.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+    document.getElementById('copy').textContent = 'Copied!';
+    setTimeout(() => document.getElementById('copy').textContent = 'Copy URL', 1500);
+  };
+  update();
+</script>
+</body>
+</html>
