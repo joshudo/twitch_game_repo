@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VOIDFRONT — Sprite lab</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #08090c; --card: #121820; --ink: #e8f2fa; --muted: #8a9cab; --acc: #b46bff; --gold: #ffd27a; --line: #2a3644; --ok: #3cff6a; --bad: #ff6060; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(ellipse at top, #161a26, var(--bg) 60%); color: var(--ink); font: 16px/1.5 Rajdhani, system-ui, sans-serif; }
+    main { max-width: 1400px; margin: 0 auto; padding: 28px 20px 80px; }
+    h1 { font: 900 40px Orbitron, sans-serif; letter-spacing: 4px; margin: 0; } h1 span { color: var(--acc); }
+    h2 { font: 700 18px Orbitron, sans-serif; letter-spacing: 3px; color: var(--gold); margin: 0 0 10px; text-transform: uppercase; }
+    p { margin: 6px 0; } .muted { color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--line); padding: 16px 18px; margin-top: 16px; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    button, select, input[type=range] { font: 700 15px Rajdhani, sans-serif; }
+    button { padding: 8px 14px; border: 1px solid var(--acc); background: rgba(180,107,255,0.15); color: #fff; letter-spacing: 1px; cursor: pointer; }
+    button:hover { background: rgba(180,107,255,0.35); } button.gold { border-color: var(--gold); background: rgba(255,210,122,0.12); }
+    select { padding: 7px 10px; background: #0a0e13; color: var(--ink); border: 1px solid var(--line); }
+    canvas { display: block; max-width: 100%; }
+    .chk { background: repeating-conic-gradient(#1b2330 0 25%, #141b25 0 50%) 0 0 / 16px 16px; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    td, th { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+    .tag { display: inline-block; padding: 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+    .tag.art { background: rgba(60,255,106,0.18); color: var(--ok); } .tag.baked { background: rgba(255,210,122,0.15); color: var(--gold); } .tag.none { background: rgba(255,255,255,0.06); color: var(--muted); }
+    #drop { border: 2px dashed var(--line); padding: 26px; text-align: center; color: var(--muted); }
+    #drop.over { border-color: var(--acc); color: #fff; }
+    code { background: #0a0e13; padding: 1px 6px; }
+    #log { font: 13px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; max-height: 160px; overflow: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>SPRITE <span>LAB</span></h1>
+  <p class="muted">Turns VOIDFRONT's units into sprite sheets, the way classic RTS games stored their units: pre-rendered frames for every animation and direction. Use it to export templates for an artist or an AI image tool, then import the finished art. The game uses real art wherever a sheet exists and the code-drawn art everywhere else. Saving needs <code>node serve.js</code> and this page opened from <b>http://localhost:8080/sprite-lab.html</b>. The full spec is in <code>sprites/README.md</code>.</p>
+
+  <div class="card">
+    <h2>1 · Placeholders</h2>
+    <p class="muted">Bake every unit from the current code-drawn art into sheets with the exact layout the game expects. Placeholders are only used in game with <code>&amp;sprites=all</code>, so they never replace imported art. They are also the starting point for templates.</p>
+    <div class="row"><button id="bakeAll">Bake &amp; save all placeholders</button> <span id="bakeMsg" class="muted"></span></div>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h2>2 · Preview</h2>
+      <div class="row">
+        <select id="key"></select>
+        <select id="anim"></select>
+        <select id="src"><option value="fresh">Fresh bake</option><option value="file">Saved sheet (what the game loads)</option></select>
+        <label class="muted"><input id="play" type="checkbox" checked> play</label>
+      </div>
+      <p class="muted" id="keyNote"></p>
+      <canvas id="ring" width="640" height="420" class="chk" style="margin-top:8px"></canvas>
+    </div>
+    <div class="card">
+      <h2>3 · Templates for artists</h2>
+      <p class="muted">The <b>guide</b> sheet shows the grid, each cell's label and the anchor point where the unit touches the ground. The <b>placeholder</b> sheet is the same size: paint over it directly, or hand it to an artist or AI tool as a reference. Exported frames must keep the cell size and anchor.</p>
+      <div class="row"><button class="gold" id="dlGuide">Download guide</button> <button class="gold" id="dlSheet">Download placeholder sheet</button> <button class="gold" id="dlFrames">Download frame list</button></div>
+      <table id="specTable" style="margin-top:10px"></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Import finished art</h2>
+    <p class="muted">Drop one <b>full sheet</b> (same size as the template, or an exact 2×/3× hi-res version), or any number of <b>single frames</b> named <code>walk_d0_f0.png</code> (animation, direction, frame). Directions count from <b>d0 = facing away (up)</b> through <b>east</b> to the last one, <b>facing the camera (down)</b>. West-facing frames are mirrored automatically. Frames you don't provide keep the current art.</p>
+    <div id="drop">Drop PNG files here for <b id="dropKey"></b>, or <input type="file" id="files" accept="image/png" multiple></div>
+    <div class="row" style="margin-top:10px"><button id="saveArt" disabled>Save as real art</button> <button id="revert">Remove imported art (back to code-drawn)</button> <span id="importMsg" class="muted"></span></div>
+    <canvas id="sheetView" class="chk" style="margin-top:10px"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>Sheet status</h2>
+    <table id="status"></table>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script src="js/war/config.js"></script>
+<script>BB.cfg.sprites = 'off'; // the lab loads sheets itself</script>
+<script src="sprites/manifest.js"></script>
+<script src="js/war/art.js"></script>
+<script src="js/war/sprites.js"></script>
+<script>
+const A = BB.wart, SP = BB.sprites, TAU = Math.PI * 2;
+const $ = id => document.getElementById(id);
+const man = BB.SPRITES = BB.SPRITES || { version: 1, sheets: {} };
+man.sheets = man.sheets || {};
+const log = m => { $('log').textContent = new Date().toLocaleTimeString() + '  ' + m + '\n' + $('log').textContent; };
+const KEYS = Object.keys(SP.KEYS);
+const split = key => { const i = key.lastIndexOf('_'); return { name: key.slice(0, i), fi: SP.FACTIONS.indexOf(key.slice(i + 1)) }; };
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const L_of = key => SP.layout(SP.KEYS[key], man.sheets[key] && man.sheets[key].layout);
+
+// ---------------- baking (code-drawn art → sheet) ----------------
+function drawFrame(g, key, anim, f, frames, a, x, y, b) {
+  const { name, fi } = split(key), type = SP.KEYS[key];
+  if (type === 'infantry') {
+    if (anim === 'walk') A.unit(g, x, y, b, fi, name, { aim: a, walk: f / frames * TAU, moving: true });
+    else if (anim === 'shoot') A.unit(g, x, y, b, fi, name, { aim: a, muzzle: [1, 0.55, 0.2][f] || 0 });
+    else A.unit(g, x, y, b, fi, name, { aim: a, fall: f / (frames - 1) });
+  } else if (type === 'walker') {
+    if (anim === 'walk') A.walker(g, x, y, b, fi, { aim: a, walk: f / frames * TAU, moving: true, t: 0 });
+    else A.walker(g, x, y, b, fi, { aim: a, muzzle: [1, 0.4][f] || 0, t: 0 });
+  } else if (type === 'tank') A.tank(g, x, y, b, fi, { heading: a, part: 'hull', dist: f * 2, t: 0 });
+  else if (type === 'turret') A.tank(g, x, y, b, fi, { heading: a, aimW: a, part: 'turret', muzzle: anim === 'fire' ? [1, 0.4][f] || 0 : 0, t: 0 });
+  else if (type === 'gunship') A.gunship(g, x, y, 0, b, fi, { heading: a, part: 'body', t: 0.25 + f * 0.5 });
+  else if (type === 'shadow') A.gunship(g, x, y, 0, b, fi, { heading: a, part: 'shadow' });
+}
+function bake(key) {
+  const L = SP.layout(SP.KEYS[key]), c = canvas(L.W, L.H), g = c.getContext('2d');
+  for (const [anim, frames] of L.anims) for (let k = 0; k < L.stored; k++) {
+    const a = SP.dirAngle(L, k), row = L.animsBy[anim].row + k;
+    for (let f = 0; f < frames; f++) {
+      g.save(); g.beginPath(); g.rect(f * L.fw, row * L.fh, L.fw, L.fh); g.clip();
+      drawFrame(g, key, anim, f, frames, a, f * L.fw + L.ax, row * L.fh + L.ay, L.bake);
+      g.restore();
+    }
+  }
+  return c;
+}
+const bakeCache = {};
+const baked = key => bakeCache[key] || (bakeCache[key] = bake(key));
+
+// ---------------- saving ----------------
+async function post(url, body) { const r = await fetch(url, { method: 'POST', body }); if (!r.ok) throw new Error(url + ' → ' + r.status); }
+const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
+async function saveManifest() {
+  const text = `// Written by sprite-lab.html. Lists the sprite sheets in this folder.\n// baked: true = placeholder generated from the code-drawn art (only used with &sprites=all)\n// baked: false = real art (used by default)\nwindow.BB = window.BB || {};\nBB.SPRITES = ${JSON.stringify({ version: 1, sheets: man.sheets }, null, 1)};\n`;
+  await post('/__sprites/manifest.js', text);
+}
+$('bakeAll').onclick = async () => {
+  const msg = $('bakeMsg'); let n = 0, kept = 0;
+  try {
+    for (const key of KEYS) {
+      const e = man.sheets[key];
+      if (e && !e.baked) { kept++; continue; } // never overwrite imported art
+      msg.textContent = `Baking ${key}…`; await new Promise(r => setTimeout(r));
+      const c = bake(key); bakeCache[key] = c;
+      // placeholders get their own file name so they can never overwrite imported art
+      await post(`/__sprites/${key}__placeholder.png`, await toBlob(c));
+      man.sheets[key] = { file: key + '__placeholder.png', baked: true, v: Date.now() }; n++;
+    }
+    await saveManifest();
+    msg.textContent = `Saved ${n} placeholder sheets${kept ? `, kept ${kept} imported` : ''}.`; log(msg.textContent); renderStatus();
+  } catch (e) { msg.textContent = 'Saving needs node serve.js (open this page from http://localhost:8080/sprite-lab.html). ' + e.message; }
+};
+
+// ---------------- preview ----------------
+const sel = $('key');
+for (const f of SP.FACTIONS) { const og = document.createElement('optgroup'); og.label = f.toUpperCase(); for (const k of KEYS.filter(k => k.endsWith('_' + f))) og.appendChild(new Option(k, k)); sel.appendChild(og); }
+let fileImg = null, pending = null;
+function loadFile(key) {
+  fileImg = null; const e = man.sheets[key]; if (!e) return;
+  const img = new Image(); img.onload = () => { fileImg = img; }; img.src = 'sprites/' + e.file + '?v=' + (e.v || 0);
+}
+function onKey() {
+  const key = sel.value, L = L_of(key);
+  $('anim').innerHTML = ''; for (const [a] of L.anims) $('anim').appendChild(new Option(a, a));
+  $('keyNote').textContent = `${SP.SPEC[L.type].note} ${L.dirs} directions (${L.stored} stored, the rest mirrored) · cell ${L.fw}×${L.fh} · anchor ${L.ax},${L.ay} · sheet ${L.W}×${L.H}`;
+  $('dropKey').textContent = key; pending = null; $('saveArt').disabled = true; $('importMsg').textContent = '';
+  loadFile(key); renderSpec(); drawSheetView();
+}
+sel.onchange = onKey;
+// a ring of every direction (mirrored ones included) playing the chosen animation
+function ringFrame(t) {
+  const c = $('ring'), g = c.getContext('2d'), key = sel.value, L = L_of(key), anim = $('anim').value || L.anims[0][0];
+  g.clearRect(0, 0, c.width, c.height);
+  const src = $('src').value === 'file' ? fileImg : baked(key);
+  if (!src) { A.text(g, 'No saved sheet yet for ' + key, c.width / 2, c.height / 2, 18, '#8a9cab'); return; }
+  const info = L.animsBy[anim], fr = Math.floor(t * (L.anims.find(a => a[0] === anim)[2] || 8)) % info.frames;
+  const n = L.dirs, cx = c.width / 2, cy = c.height / 2 + 20, rx = 230, ry = 140, sc = L.type === 'infantry' ? 1 : 0.55;
+  g.strokeStyle = 'rgba(255,255,255,0.08)'; A.ell(g, cx, cy, rx, ry); g.stroke();
+  const items = [];
+  for (let d = 0; d < n; d++) { const a = d / n * TAU; items.push({ a, x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry }); }
+  items.sort((p, q) => p.y - q.y);
+  for (const it of items) {
+    const { k, flip } = SP.pickDir(L, it.a), row = info.row + k;
+    g.save(); g.translate(it.x, it.y); if (flip) g.scale(-1, 1);
+    g.drawImage(src, fr * L.fw, row * L.fh, L.fw, L.fh, -L.ax * sc, -L.ay * sc, L.fw * sc, L.fh * sc);
+    g.restore();
+  }
+  A.text(g, `${key} · ${anim} · frame ${fr + 1}/${info.frames}`, 12, 16, 14, '#8a9cab', { align: 'left' });
+}
+let t0 = performance.now(), tFrozen = 0;
+(function loop(now) { const t = $('play').checked ? (now - t0) / 1000 : tFrozen; if ($('play').checked) tFrozen = t; ringFrame(t); requestAnimationFrame(loop); })(performance.now());
+
+// ---------------- templates ----------------
+function dl(c, name) { const a = document.createElement('a'); a.download = name; a.href = c.toDataURL('image/png'); a.click(); }
+const dirLabel = (L, k) => { const deg = Math.round(SP.dirAngle(L, k) * 180 / Math.PI); return `d${k} (${deg === -90 ? 'away' : deg === 90 ? 'camera' : deg === 0 ? 'east' : deg + '°'})`; };
+function guide(key) {
+  const L = L_of(key), c = canvas(L.W, L.H), g = c.getContext('2d'), src = baked(key);
+  const k = L.fw / SP.SPEC[L.type].fw; // hi-res sheets scale the reference
+  g.globalAlpha = 0.3; g.drawImage(src, 0, 0, src.width, src.height, 0, 0, L.W, L.H); g.globalAlpha = 1;
+  for (const [anim, frames] of L.anims) for (let d = 0; d < L.stored; d++) for (let f = 0; f < L.cols; f++) {
+    const x = f * L.fw, y = (L.animsBy[anim].row + d) * L.fh, used = f < frames;
+    g.strokeStyle = used ? 'rgba(255,0,255,0.6)' : 'rgba(255,0,255,0.15)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, L.fw - 1, L.fh - 1);
+    if (!used) continue;
+    g.strokeStyle = 'rgba(0,255,255,0.9)'; g.beginPath(); g.moveTo(x + L.ax - 6, y + L.ay); g.lineTo(x + L.ax + 6, y + L.ay); g.moveTo(x + L.ax, y + L.ay - 6); g.lineTo(x + L.ax, y + L.ay + 6); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `${Math.max(9, 10 * k)}px sans-serif`; g.fillText(`${anim} ${dirLabel(L, d)} f${f}`, x + 3, y + 11 * k);
+  }
+  return c;
+}
+$('dlGuide').onclick = () => dl(guide(sel.value), sel.value + '_guide.png');
+$('dlSheet').onclick = () => dl(baked(sel.value), sel.value + '.png');
+$('dlFrames').onclick = () => {
+  const key = sel.value, L = L_of(key), lines = [`${key}: every frame is ${L.fw}x${L.fh} px, ground contact point at x=${L.ax}, y=${L.ay}.`, `Camera: looking down at about 35 degrees (ground squashed to ${A.TILT} of its depth). Light from the upper left. Transparent background.`, ''];
+  for (const [anim, frames] of L.anims) for (let d = 0; d < L.stored; d++) for (let f = 0; f < frames; f++) lines.push(`${anim}_d${d}_f${f}.png   ${anim}, facing ${dirLabel(L, d)}, frame ${f + 1} of ${frames}`);
+  const a = document.createElement('a'); a.download = key + '_frames.txt'; a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' })); a.click();
+};
+function renderSpec() {
+  const L = L_of(sel.value);
+  $('specTable').innerHTML = '<tr><th>animation</th><th>frames</th><th>fps</th><th>rows</th></tr>' +
+    L.anims.map(([a, fr, fps, loop]) => `<tr><td>${a}${loop ? ' (loops)' : ''}</td><td>${fr}</td><td>${fps}</td><td>${L.animsBy[a].row}–${L.animsBy[a].row + L.stored - 1}</td></tr>`).join('');
+}
+
+// ---------------- import ----------------
+function drawSheetView() {
+  const c = $('sheetView'), src = pending || fileImg || baked(sel.value);
+  const s = Math.min(1, 1340 / src.width); c.width = src.width * s; c.height = src.height * s;
+  const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+}
+const readImg = file => new Promise((res, rej) => { const img = new Image(); img.onload = () => res(img); img.onerror = rej; img.src = URL.createObjectURL(file); });
+async function importFiles(files) {
+  const key = sel.value, base = SP.layout(SP.KEYS[key]), msg = $('importMsg');
+  files = [...files].filter(f => /\.png$/i.test(f.name));
+  if (!files.length) return;
+  const imgs = await Promise.all(files.map(readImg));
+  let L, out, used = 0, skipped = [];
+  if (files.length === 1 && !/_d\d+_f\d+\.png$/i.test(files[0].name)) {
+    // a whole sheet, at 1× or an exact multiple for hi-res art
+    const img = imgs[0], m = img.width / base.W;
+    if (Math.abs(img.height / base.H - m) > 1e-6 || ![1, 1.5, 2, 3, 4].includes(m)) { msg.textContent = `Wrong size: ${img.width}×${img.height}. Expected ${base.W}×${base.H} (or exactly 2×/3×).`; return; }
+    L = scaled(base, m); out = canvas(L.W, L.H); out.getContext('2d').drawImage(img, 0, 0); used = 1;
+  } else {
+    // single frames named anim_dK_fN.png, placed over the current sheet
+    const m = imgs[0].width / base.fw;
+    L = scaled(base, [1, 1.5, 2, 3, 4].includes(m) ? m : 1);
+    out = canvas(L.W, L.H); const g = out.getContext('2d');
+    const cur = fileImg && man.sheets[key] && !man.sheets[key].baked ? fileImg : baked(key);
+    g.drawImage(cur, 0, 0, cur.width, cur.height, 0, 0, L.W, L.H);
+    files.forEach((f, i) => {
+      const mt = f.name.match(/^(\w+?)_d(\d+)_f(\d+)\.png$/i), info = mt && L.animsBy[mt[1].toLowerCase()];
+      if (!info || +mt[2] >= L.stored || +mt[3] >= info.frames) { skipped.push(f.name); return; }
+      const x = +mt[3] * L.fw, y = (info.row + +mt[2]) * L.fh;
+      g.clearRect(x, y, L.fw, L.fh); g.drawImage(imgs[i], x, y, L.fw, L.fh); used++;
+    });
+  }
+  pending = out; pending.layoutOver = L.m !== 1 ? { fw: L.fw, fh: L.fh, ax: L.ax, ay: L.ay, bake: L.bake } : null;
+  drawSheetView(); $('saveArt').disabled = !used;
+  msg.textContent = `${used} file(s) placed${L.m !== 1 ? ` · hi-res ${L.m}×` : ''}${skipped.length ? ` · skipped (bad names): ${skipped.slice(0, 5).join(', ')}` : ''}. Check the sheet below, then save.`;
+}
+function scaled(L, m) { return Object.assign(SP.layout(L.type, m === 1 ? null : { fw: L.fw * m, fh: L.fh * m, ax: L.ax * m, ay: L.ay * m, bake: L.bake * m }), { m }); }
+$('files').onchange = e => importFiles(e.target.files);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); importFiles(e.dataTransfer.files); };
+$('saveArt').onclick = async () => {
+  const key = sel.value;
+  try {
+    await post(`/__sprites/${key}.png`, await toBlob(pending));
+    man.sheets[key] = Object.assign({ file: key + '.png', baked: false, v: Date.now() }, pending.layoutOver ? { layout: pending.layoutOver } : {});
+    await saveManifest();
+    $('importMsg').textContent = `Saved. ${key} now uses this art in game (reload the OBS source).`; log('imported art for ' + key);
+    pending = null; $('saveArt').disabled = true; loadFile(key); renderStatus();
+  } catch (e) { $('importMsg').textContent = 'Saving needs node serve.js. ' + e.message; }
+};
+$('revert').onclick = async () => {
+  const key = sel.value;
+  if (!man.sheets[key] || man.sheets[key].baked) { $('importMsg').textContent = 'No imported art for ' + key + '.'; return; }
+  if (!confirm(`Stop using the imported art for ${key}? The file sprites/${key}.png stays on disk and can be imported again later.`)) return;
+  try {
+    man.sheets[key] = { file: key + '__placeholder.png', baked: true, v: Date.now() }; // back to the placeholder (only used with &sprites=all)
+    await saveManifest(); log(`${key}: imported art switched off (sprites/${key}.png kept)`); renderStatus(); loadFile(key);
+    $('importMsg').textContent = key + ' is back to the code-drawn look.';
+  } catch (e) { $('importMsg').textContent = 'Saving needs node serve.js. ' + e.message; }
+};
+
+function renderStatus() {
+  $('status').innerHTML = '<tr><th>sheet</th><th>type</th><th>status</th><th>size</th></tr>' + KEYS.map(k => {
+    const e = man.sheets[k], L = L_of(k);
+    const st = !e ? '<span class="tag none">CODE-DRAWN</span>' : e.baked ? '<span class="tag baked">PLACEHOLDER</span>' : '<span class="tag art">REAL ART</span>';
+    return `<tr><td>${k}</td><td>${L.type}</td><td>${st}</td><td>${L.W}×${L.H}</td></tr>`;
+  }).join('');
+}
+Promise.all([document.fonts.load('900 40px "Orbitron"'), document.fonts.load('700 16px "Rajdhani"')]).finally(() => { onKey(); renderStatus(); });
+</script>
+</body>
+</html>

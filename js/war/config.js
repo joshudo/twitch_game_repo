@@ -13,6 +13,7 @@ window.BB = window.BB || {};
     tanks: 2,             // AI tanks each faction keeps in the field
     air: 1,               // AI gunships each faction keeps in the air
     camera: 'auto',       // auto = follow the biggest fight · overview = whole continent
+    sprites: 'art',       // art = use real sprite art where it exists · all = also baked placeholders · off = code-drawn only
     seed: 0,              // 0 = a new continent every war; any other number = always that map
     debrief: 14,          // seconds on the results screen
     minPlayers: 1,        // viewers needed before the briefing countdown runs

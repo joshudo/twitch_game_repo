@@ -5,6 +5,7 @@
   const WCOL = ['#ffc46a', '#5fe8ff', '#ff7a5a'];
   const VW = 1920, VH = 1080, US = 1.32; // unit draw scale in pixel space
   const VEH = { tank: 1, air: 1, walker: 1 };
+  const SP = BB.sprites;
 
   const ground = document.createElement('canvas');
   const mini = document.createElement('canvas'); mini.width = 420; mini.height = Math.round(420 * (W.WH * TILT) / W.WW);
@@ -79,7 +80,9 @@
       if (age > 30 || age < 0) { list.splice(i, 1); continue; }
       const x = SX(c.x), y = SY(c.y);
       if (x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
-      A.unit(g, x, y, US, c.f, c.cls, { aim: c.aim, fall: Math.min(1, age / 0.5), alpha: Math.min(1, (30 - age) / 6) * 0.9 });
+      const alpha = Math.min(1, (30 - age) / 6) * 0.9;
+      if (!SP.draw(g, `${c.cls}_${F[c.f].key}`, 'die', Math.min(5, age / 0.5 * 5), c.aim, x, y, US, { alpha }))
+        A.unit(g, x, y, US, c.f, c.cls, { aim: c.aim, fall: Math.min(1, age / 0.5), alpha });
     }
   }
   function drawUnit(g, u) {
@@ -88,10 +91,22 @@
     if (u.owner && u.kind === 'inf') { g.strokeStyle = A.rgba(F[u.f].color, 0.75); g.lineWidth = 1.5; A.ell(g, x, y, 15 * US, 6 * US); g.stroke(); }
     if (u.kind === 'walker') {
       g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 44 * US, 15 * US); g.stroke();
-      A.walker(g, x, y, US * 1.05, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
+      const key = 'walker_' + F[u.f].key, shooting = u.muzzle > 0.05;
+      if (!SP.draw(g, key, shooting ? 'shoot' : 'walk', shooting ? (1 - u.muzzle) * 2 : u.moving ? (u.walk / TAU * 6) % 6 : 0, u.aim, x, y, US * 1.05, { flash: u.flash }))
+        A.walker(g, x, y, US * 1.05, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
     } else if (u.kind === 'tank') {
-      A.tank(g, x, y, US * 0.85, u.f, { heading: u.heading, aimW: u.waim, flash: u.flash, muzzle: u.muzzle, t: G.t, dist: u.dist });
-    } else A.unit(g, x, y, US, u.f, u.cls, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, shield: u.shieldHp > 0 ? Math.min(1, u.shieldHp / 40) : 0, stim: u.stimT > 0 ? 1 : 0, t: G.t });
+      const fk = F[u.f].key, sc = US * 0.85;
+      // hull and turret are separate sheets so the turret can track targets while the hull drives
+      if (SP.has('tank_' + fk) && SP.has('turret_' + fk)) {
+        SP.draw(g, 'tank_' + fk, 'move', Math.floor(u.dist / 6) % 4, u.heading, x, y, sc, { flash: u.flash });
+        SP.draw(g, 'turret_' + fk, u.muzzle > 0.05 ? 'fire' : 'aim', (1 - u.muzzle) * 2, u.waim, x, y, sc, { flash: u.flash });
+      } else A.tank(g, x, y, sc, u.f, { heading: u.heading, aimW: u.waim, flash: u.flash, muzzle: u.muzzle, t: G.t, dist: u.dist });
+    } else {
+      const o = { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, shield: u.shieldHp > 0 ? Math.min(1, u.shieldHp / 40) : 0, stim: u.stimT > 0 ? 1 : 0, t: G.t };
+      const key = `${u.cls}_${F[u.f].key}`, shooting = u.muzzle > 0.05;
+      if (SP.draw(g, key, shooting ? 'shoot' : 'walk', shooting ? (1 - u.muzzle) * 3 : u.moving ? (u.walk / TAU * 8) % 8 : 0, u.aim, x, y, US, { flash: u.flash })) A.unitFx(g, x, y, US, u.f, u.cls, o);
+      else A.unit(g, x, y, US, u.f, u.cls, o);
+    }
   }
 
   function drawWorld(g) {
@@ -150,7 +165,15 @@
     g.restore();
     fx.drawLight(g);
     // aircraft fly above everything on the ground
-    for (const u of G.units) if (u.kind === 'air' && u.alive && inView(SX(u.x), SY(u.y), 200)) A.gunship(g, SX(u.x), SY(u.y), u.z, US * 0.8, u.f, { heading: u.heading, flash: u.flash, muzzle: u.muzzle, t: G.t, bank: u.bank });
+    for (const u of G.units) {
+      if (u.kind !== 'air' || !u.alive || !inView(SX(u.x), SY(u.y), 200)) continue;
+      const fk = F[u.f].key, x = SX(u.x), y = SY(u.y), sc = US * 0.8;
+      if (SP.has('gunship_' + fk) && SP.has('shadow_' + fk)) {
+        SP.draw(g, 'shadow_' + fk, 'shadow', 0, u.heading, x + u.z * 0.25 * sc, y, sc);
+        SP.draw(g, 'gunship_' + fk, 'fly', Math.floor(G.t * 4) % 2, u.heading, x, y - u.z * sc, sc, { flash: u.flash });
+        if (u.muzzle > 0) A.glow(g, x + Math.cos(u.heading) * 52 * sc, y - u.z * sc + Math.sin(u.heading) * 52 * sc * TILT, (26 * u.muzzle + 8) * sc, '#ffcf6a', u.muzzle);
+      } else A.gunship(g, x, y, u.z, sc, u.f, { heading: u.heading, flash: u.flash, muzzle: u.muzzle, t: G.t, bank: u.bank });
+    }
   }
 
   // ---------------- overhead labels (screen space, crisp at any zoom) ----------------

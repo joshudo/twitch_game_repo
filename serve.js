@@ -24,6 +24,20 @@ http.createServer((req, res) => {
     return;
   }
 
+  // sprite-lab.html saves sprite sheets and the manifest here (this computer only)
+  if (req.method === 'POST' && p.startsWith('/__sprites/')) {
+    const name = p.slice(11);
+    if (!loopback(req.socket.remoteAddress) || !(/^[a-z0-9_-]+.png$/.test(name) || name === 'manifest.js')) { res.writeHead(403); return res.end(); }
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size > 40e6) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      fs.mkdirSync(path.join(root, 'sprites'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'sprites', name), Buffer.concat(chunks));
+      res.writeHead(200); res.end('saved');
+    });
+    return;
+  }
+
   const file = path.join(root, p === '/' ? 'index.html' : p);
   if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {

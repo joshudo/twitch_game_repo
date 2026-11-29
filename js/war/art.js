@@ -300,6 +300,10 @@ window.BB = window.BB || {};
     if (cls === 'medic') { g.fillStyle = '#ffffff'; g.fillRect(3.4, -21.2, 1.6, 4.2); g.fillRect(2.1, -19.9, 4.2, 1.6); }
     if (cls === 'heavy') { g.fillStyle = C(armorDD); g.fillRect(1, -18.2, 7, 1.2); }
     g.restore();
+    unitFx(g, x, y, s, fi, cls, o);
+  }
+  function unitFx(g, x, y, s, fi, cls, o = {}) {
+    const f = o.pal || F[fi], k = cls === 'heavy' ? 1.18 : cls === 'sniper' ? 0.96 : 1;
     if (o.shield > 0) {
       const R = 17 * s * k;
       g.save(); g.globalCompositeOperation = 'lighter';
@@ -334,11 +338,12 @@ window.BB = window.BB || {};
     const hover = f.key === 'cobalt', lift = hover ? 8 + Math.sin(t * 3) * 1.5 : 0;
     g.save(); g.translate(x, y); g.scale(s, s);
     if (o.alpha != null) g.globalAlpha *= o.alpha;
-    g.fillStyle = 'rgba(0,0,0,0.45)'; g.save(); g.translate(6, 2); g.scale(1, TILT); g.rotate(hd); rr(g, -40, -24, 80, 48, 10); g.restore(); g.fill();
-    if (hover) { g.save(); g.scale(1, TILT); g.rotate(hd); for (const v of [-14, 14]) glow(g, 0, v, 30, f.color, 0.5 + 0.2 * Math.sin(t * 9)); g.restore(); }
+    const HULL = o.part !== 'turret', TUR = o.part !== 'hull'; // the sprite baker renders hull and turret separately
+    if (HULL) { g.fillStyle = 'rgba(0,0,0,0.45)'; g.save(); g.translate(6, 2); g.scale(1, TILT); g.rotate(hd); rr(g, -40, -24, 80, 48, 10); g.restore(); g.fill(); }
+    if (hover && HULL) { g.save(); g.scale(1, TILT); g.rotate(hd); for (const v of [-14, 14]) glow(g, 0, v, 30, f.color, 0.5 + 0.2 * Math.sin(t * 9)); g.restore(); }
     g.translate(0, -lift - 10);
     // tracks / skirts
-    if (!hover) {
+    if (!hover && HULL) {
       for (const v of [-19, 19]) {
         const P = slab(g, [[-38, v - 7], [38, v - 7], [42, v], [38, v + 7], [-38, v + 7], [-42, v]], 10, hd, C('#1d1e20'), C('#101113'));
         const tr = (o.dist || 0) % 8, cs = Math.cos(hd), sn = Math.sin(hd);
@@ -351,6 +356,7 @@ window.BB = window.BB || {};
       : f.key === 'cobalt' ? [[-34, -18], [20, -14], [44, 0], [20, 14], [-34, 18], [-40, 0]]
       : [[-38, -16], [26, -18], [44, -4], [44, 4], [26, 18], [-38, 16], [-44, 0]];
     g.translate(0, -8);
+    if (HULL) {
     slab(g, hull, 12, hd, C(shade(f.armor, 0.1)), C(f.armorD), 'rgba(0,0,0,0.6)');
     slab(g, [[-30, -11], [-10, -11], [-10, 11], [-30, 11]], 0, hd, C(shade(f.armorD, -0.1)));
     // stripes and lights
@@ -358,9 +364,11 @@ window.BB = window.BB || {};
     g.fillStyle = C(f.color); poly(g, [Pt(10, -15), Pt(16, -15), Pt(16, 15), Pt(10, 15)]); g.fill();
     for (const v of [-10, 10]) { const p = Pt(39, v); g.fillStyle = f.light; ell(g, p[0], p[1], 2, 1.5); g.fill(); glow(g, p[0], p[1], 9, f.light, 0.8); }
     if (f.key === 'ashen') for (let i = 0; i < 4; i++) { const p = Pt(-30 + i * 16, -17); g.fillStyle = C('#d8cfc0'); poly(g, [[p[0] - 2, p[1]], [p[0], p[1] - 8], [p[0] + 2, p[1]]]); g.fill(); }
+    }
     // turret
     g.translate(0, -10);
     const ta = am;
+    if (TUR) {
     slab(g, f.key === 'cobalt' ? [[-14, -12], [12, -10], [16, 0], [12, 10], [-14, 12]] : [[-16, -13], [12, -13], [17, -5], [17, 5], [12, 13], [-16, 13]], 9, ta, C(shade(f.armor, 0.2)), C(shade(f.armorD, 0.1)), 'rgba(0,0,0,0.6)');
     const tc = Math.cos(ta), ts = Math.sin(ta), Q = (u, v) => [u * tc - v * ts, (u * ts + v * tc) * TILT];
     const rec = (o.muzzle || 0) * 5;
@@ -371,6 +379,7 @@ window.BB = window.BB || {};
     const hatch = Q(-5, 0); g.fillStyle = C(shade(f.armorD, -0.2)); ell(g, hatch[0], hatch[1], 4.5, 3.4); g.fill();
     g.fillStyle = f.light; const sen = Q(4, -8); ell(g, sen[0], sen[1], 1.6, 1.2); g.fill();
     if (o.muzzle > 0) { glow(g, m[0] + tc * 8, m[1] + ts * 8 * TILT, 34 * o.muzzle + 12, '#ffcf6a', o.muzzle); }
+    }
     g.restore();
   }
 
@@ -380,9 +389,10 @@ window.BB = window.BB || {};
     const hd = o.heading || 0, t = o.t || 0, bank = o.bank || 0;
     g.save(); g.translate(x, y); g.scale(s, s);
     if (o.alpha != null) g.globalAlpha *= o.alpha;
-    // ground shadow
-    g.save(); g.translate(z * 0.25, 0); g.scale(1, TILT); g.rotate(hd); g.fillStyle = 'rgba(0,0,0,0.28)';
-    poly(g, [[46, 0], [10, -10], [-6, -38], [-18, -38], [-14, -10], [-40, -6], [-40, 6], [-14, 10], [-18, 38], [-6, 38], [10, 10]]); g.fill(); g.restore();
+    // ground shadow (the sprite baker renders shadow and body separately)
+    if (o.part !== 'body') { g.save(); g.translate(z * 0.25, 0); g.scale(1, TILT); g.rotate(hd); g.fillStyle = 'rgba(0,0,0,0.28)';
+    poly(g, [[46, 0], [10, -10], [-6, -38], [-18, -38], [-14, -10], [-40, -6], [-40, 6], [-14, 10], [-18, 38], [-6, 38], [10, 10]]); g.fill(); g.restore(); }
+    if (o.part === 'shadow') { g.restore(); return; }
     g.translate(0, -z);
     const cs = Math.cos(hd), sn = Math.sin(hd), Pt = (u, v) => [u * cs - v * sn, (u * sn + v * cs) * TILT];
     // engines
@@ -758,5 +768,5 @@ window.BB = window.BB || {};
     g.restore();
   }
 
-  BB.wart = { mark, logo, F, VOID, VOIDL, NEUTRAL, TILT, FT, FU, TAU, rgba, mix, shade, rng, glow, rr, poly, ell, text, textW, panel, panelPath, emblem, unit, walker, tank, gunship, building, slab, box, hq, hqTurrets, HQ_BASE, rock, crystal, pylon, pod, capital, icon, chevrons, overlay };
+  BB.wart = { mark, logo, F, VOID, VOIDL, NEUTRAL, TILT, FT, FU, TAU, rgba, mix, shade, rng, glow, rr, poly, ell, text, textW, panel, panelPath, emblem, unit, unitFx, walker, tank, gunship, building, slab, box, hq, hqTurrets, HQ_BASE, rock, crystal, pylon, pod, capital, icon, chevrons, overlay };
 })();
