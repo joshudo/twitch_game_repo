@@ -1,0 +1,42 @@
+# Builds every VOIDFRONT unit model in Blender and renders it straight into the game's sprite sheets.
+#   powershell -ExecutionPolicy Bypass -File tools\blender\make_all.ps1                     (everything, ~10-15 min)
+#   powershell -ExecutionPolicy Bypass -File tools\blender\make_all.ps1 -Only trooper_helios,tank_cobalt
+# Set -Blender if Blender lives somewhere else. Models land in models\, sheets in sprites\ (registered as real art).
+param(
+  [string]$Blender = "D:\SteamLibrary\steamapps\common\Blender\blender.exe",
+  [string[]]$Only = @(),
+  [switch]$SkipBuild
+)
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
+Set-Location $root
+if (-not (Test-Path $Blender)) { throw "Blender not found at $Blender (pass -Blender <path to blender.exe>)" }
+$only = ($Only -join ',').Split(',') | Where-Object { $_ }
+function Run-Blender([string]$argLine) {
+  $out = cmd /c "`"$Blender`" $argLine 2>&1" | Out-String
+  $out -split "`n" | Where-Object { $_ -match 'build_units:|render_sprites: (packed|wrote)|Error|Traceback' } | ForEach-Object { "  " + $_.Trim() }
+  if ($out -match 'Traceback') { throw "Blender failed: $argLine" }
+}
+$factions = 'helios', 'cobalt', 'ashen'
+$units = 'trooper', 'heavy', 'medic', 'sniper', 'walker', 'tank', 'gunship'
+$keys = foreach ($u in $units) { foreach ($f in $factions) { "${u}_$f" } }
+if ($only) { $keys = $keys | Where-Object { $only -contains $_ } }
+if (-not $SkipBuild) {
+  "Building $($keys.Count) models..."
+  Run-Blender "--background --factory-startup --python tools\blender\build_units.py -- --out models --only $($keys -join ',')"
+}
+$t0 = Get-Date
+foreach ($k in $keys) {
+  $u, $f = $k.Split('_')
+  "Rendering $k"
+  $r = "models\$k.blend --background --python tools\blender\render_sprites.py --"
+  switch ($u) {
+    'walker'  { Run-Blender "$r --type walker --out renders\$k --sheet $k" }
+    'tank'    { Run-Blender "$r --type tank --hide Turret* --out renders\$k --sheet tank_$f"
+                Run-Blender "$r --type turret --only Turret* --out renders\turret_$f --sheet turret_$f" }
+    'gunship' { Run-Blender "$r --type gunship --out renders\$k --sheet gunship_$f"
+                Run-Blender "$r --type shadow --out renders\shadow_$f --sheet shadow_$f" }
+    default   { Run-Blender "$r --type infantry --ppu 40 --out renders\$k --sheet $k" }
+  }
+}
+"Done in $([int]((Get-Date) - $t0).TotalMinutes) min. Reload the game (or the OBS source) to see the new art."

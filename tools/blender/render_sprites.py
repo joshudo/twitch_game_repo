@@ -29,6 +29,8 @@ Options (after the lone "--"):
   --samples   Cycles samples (default 32)
   --no-light  keep your own lights instead of adding the standard sun
   --demo      infantry | tank – build a test model instead of using the open file
+  --sheet     also pack the frames into a finished sheet and register it in the game, e.g.  --sheet trooper_helios
+              (writes sprites/<name>.png and updates sprites/manifest.js; --sprites <folder> if not run from the project)
 
 Model conventions:
   - The model's origin is where it touches the ground (between the feet / centre of the footprint), at z = 0.
@@ -48,6 +50,7 @@ SPEC = {
     'gunship':  dict(fw=224, fh=160, ax=112, ay=96, dirs=16, angle='ground', anims=[('fly', 2, True)], fit=('length', 160)),
     'shadow':   dict(fw=224, fh=120, ax=112, ay=60, dirs=16, angle='ground', anims=[('shadow', 1, True)], fit=('length', 160)),
 }
+BAKE = {'infantry': 1.6, 'walker': 1.6, 'tank': 1.8, 'turret': 1.8, 'gunship': 1.6, 'shadow': 1.6}
 TILT = 0.58                                  # the game squashes ground depth to 0.58
 ELEV = math.asin(TILT)                       # → camera 35.5° above the ground
 
@@ -55,7 +58,7 @@ ELEV = math.asin(TILT)                       # → camera 35.5° above the groun
 # ---------------- arguments ----------------
 def parse_args():
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    o = dict(type=None, out=None, actions='', rig=None, only='', hide='', forward='+X', ppu=None, scale=1, engine='cycles', samples=32, light=True, demo=None)
+    o = dict(sheet=None, sprites='sprites', type=None, out=None, actions='', rig=None, only='', hide='', forward='+X', ppu=None, scale=1, engine='cycles', samples=32, light=True, demo=None)
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -149,6 +152,29 @@ def mesh_bounds(objs):
     return lo, hi
 
 
+def standard_lights(scene):
+    """Key sun high in the upper left (compact ground shadows like the game's), a cool fill and a rim light
+    from behind so silhouettes read against the dark ground, plus soft ambient."""
+    for ob in scene.objects:
+        if ob.type == 'LIGHT': ob.hide_render = True
+    def sun(name, d, energy, shadow=True, angle=12, color=(1, 1, 1)):
+        ld = bpy.data.lights.new(name, 'SUN'); ld.energy = energy; ld.color = color
+        try: ld.use_shadow = shadow; ld.angle = math.radians(angle)
+        except Exception: pass
+        ob = bpy.data.objects.new(name, ld); scene.collection.objects.link(ob)
+        ob.rotation_euler = Vector(d).normalized().to_track_quat('-Z', 'Y').to_euler()
+        return ob
+    sun('SpriteKey', (0.55, -0.35, -1.6), 5.5, color=(1.0, 0.96, 0.9))
+    sun('SpriteFill', (-0.6, 0.3, -0.5), 1.4, shadow=False, angle=30, color=(0.75, 0.85, 1.0))
+    sun('SpriteRim', (0.3, -1.0, -0.4), 2.2, shadow=False, angle=20)  # from behind, toward the camera
+    if scene.world is None: scene.world = bpy.data.worlds.new('SpriteWorld')
+    try:
+        if getattr(scene.world, 'node_tree', None) is None: scene.world.use_nodes = True
+        bg = scene.world.node_tree.nodes.get('Background')
+        if bg: bg.inputs[0].default_value = (0.16, 0.17, 0.2, 1); bg.inputs[1].default_value = 1.0
+    except Exception: pass
+
+
 def pick_engine(scene, name, samples):
     items = bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items.keys()
     if name == 'eevee':
@@ -220,30 +246,7 @@ def main():
     cam.rotation_euler = (math.pi / 2 - ELEV, 0, 0)
     scene.camera = cam
 
-    # standard light: key sun from the upper left of the screen, dim fill, dark ambient
-    if o['light']:
-        for ob in scene.objects:
-            if ob.type == 'LIGHT': ob.hide_render = True
-        def sun(name, d, energy, shadow=True):
-            ld = bpy.data.lights.new(name, 'SUN'); ld.energy = energy
-            try: ld.use_shadow = shadow
-            except Exception: pass
-            ob = bpy.data.objects.new(name, ld); scene.collection.objects.link(ob)
-            ob.rotation_euler = Vector(d).normalized().to_track_quat('-Z', 'Y').to_euler()
-            return ob
-        # key light high in the upper left so the ground shadow stays a compact pool under the unit, like the game's
-        key = sun('SpriteKey', (0.55, -0.35, -1.6), 4.0)
-        try: key.data.angle = math.radians(12)  # soft edge
-        except Exception: pass
-        fill = sun('SpriteFill', (-0.6, 0.3, -0.5), 0.6, shadow=False)
-        try: fill.data.angle = math.radians(30)
-        except Exception: pass
-    if scene.world is None: scene.world = bpy.data.worlds.new('SpriteWorld')
-    try:
-        if getattr(scene.world, 'node_tree', None) is None: scene.world.use_nodes = True
-        bg = scene.world.node_tree.nodes.get('Background')
-        if bg: bg.inputs[0].default_value = (0.05, 0.055, 0.07, 1); bg.inputs[1].default_value = 1.0
-    except Exception: pass
+    if o['light']: standard_lights(scene)
 
     # render settings: transparent PNGs at exactly the cell size
     engine = pick_engine(scene, o['engine'], o['samples'])
@@ -302,7 +305,49 @@ def main():
                 total += 1
     print(f'render_sprites: wrote {total} frames to {out_dir}')
     if missing: print('render_sprites: no action found for ' + ', '.join(sorted(set(missing))) + ' – those frames show the rest pose (map names with --actions)')
-    print('render_sprites: next, drop the folder\'s PNGs onto sprite-lab.html (pick the right unit first)')
+    if o['sheet']: pack_sheet(o, spec, out_dir, fw, fh, ax, ay, S)
+    else: print('render_sprites: next, drop the folder\'s PNGs onto sprite-lab.html (pick the right unit first)')
+
+
+def pack_sheet(o, spec, out_dir, fw, fh, ax, ay, S):
+    """Assemble the frames into the sheet layout the game reads, and register it in sprites/manifest.js as real art."""
+    import numpy as np, json, re, time
+    stored = spec['dirs'] // 2 + 1
+    cols = max(fr for _, fr, _ in spec['anims']); rows = stored * len(spec['anims'])
+    W, H = cols * fw, rows * fh
+    sheet = np.zeros((H, W, 4), dtype=np.float32)
+    for ai, (anim, frames, _) in enumerate(spec['anims']):
+        for k in range(stored):
+            for f in range(frames):
+                img = bpy.data.images.load(os.path.join(out_dir, f'{anim}_d{k}_f{f}.png'))
+                px = np.empty(fw * fh * 4, dtype=np.float32); img.pixels.foreach_get(px)
+                px = np.flipud(px.reshape(fh, fw, 4))          # Blender stores rows bottom-up
+                r = ai * stored + k
+                sheet[r * fh:(r + 1) * fh, f * fw:(f + 1) * fw] = px
+                bpy.data.images.remove(img)
+    out = bpy.data.images.new('VoidfrontSheet', W, H, alpha=True)
+    out.pixels.foreach_set(np.flipud(sheet).ravel())
+    sprites = os.path.abspath(o['sprites']); os.makedirs(sprites, exist_ok=True)
+    name = re.sub(r'[^a-z0-9_-]', '', o['sheet'].lower())
+    path = os.path.join(sprites, name + '.png')
+    out.filepath_raw = path; out.file_format = 'PNG'; out.save()
+    # manifest.js holds JSON after "BB.SPRITES = "
+    man_path = os.path.join(sprites, 'manifest.js')
+    data = {'version': 1, 'sheets': {}}
+    if os.path.exists(man_path):
+        m = re.search(r'BB\.SPRITES\s*=\s*(\{.*\})\s*;', open(man_path, encoding='utf-8').read(), re.S)
+        if m:
+            try: data = json.loads(m.group(1))
+            except Exception: print('render_sprites: manifest.js could not be read; writing a new one')
+    entry = {'file': name + '.png', 'baked': False, 'v': int(time.time() * 1000)}
+    if S != 1: entry['layout'] = {'fw': fw, 'fh': fh, 'ax': ax, 'ay': ay, 'bake': BAKE[o['type']] * S}
+    data.setdefault('sheets', {})[name] = entry
+    with open(man_path, 'w', encoding='utf-8') as f_:
+        f_.write('// Written by sprite-lab.html. Lists the sprite sheets in this folder.\n'
+                 '// baked: true = placeholder generated from the code-drawn art (only used with &sprites=all)\n'
+                 '// baked: false = real art (used by default)\n'
+                 'window.BB = window.BB || {};\nBB.SPRITES = ' + json.dumps(data, indent=1) + ';\n')
+    print(f'render_sprites: packed {W}x{H} sheet -> {path} (registered as real art in manifest.js)')
 
 
 main()

@@ -4,6 +4,29 @@
 
 It needs Blender 3.6 LTS or newer (free, from blender.org or Steam). It was tested with Blender 5.3 from Steam. The script runs in the background with no window and takes a few seconds per sheet: about 16 s for a full trooper (85 frames) with Cycles.
 
+## 0. The game's own unit models (already made)
+
+Every VOIDFRONT unit exists as a rigged, animated Blender model in [`models/`](../../models/): troopers, heavies, medics, snipers, walkers, tanks and gunships for all three factions (21 `.blend` files). They come from `build_units.py`, which builds them from hard-surface parts in code, so their proportions, faction styles and animations are easy to change and regenerate.
+
+| File | What it does |
+|---|---|
+| `build_units.py` | Builds the 21 `.blend` models (armature named `Rig`, actions `walk`/`shoot`/`die`, `fire`, `fly`) |
+| `make_all.ps1` | Builds the models, then renders every sprite sheet straight into `sprites/` and registers it as real art. Takes about 10 minutes |
+| `render_sprites.py --sheet NAME` | Renders one model and packs the finished sheet into `sprites/NAME.png` (no sprite-lab step needed) |
+| `preview.py` | A close-up of a model from three game angles, for judging changes |
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\blender\make_all.ps1
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\blender\make_all.ps1 -Only trooper_helios,tank_cobalt
+```
+```powershell
+& "D:\SteamLibrary\steamapps\common\Blender\blender.exe" models\trooper_helios.blend --background --python tools\blender\preview.py -- --out preview.png --action shoot --frame 2
+```
+
+To change a unit, either edit the `.blend` file in Blender and re-render just that unit with `make_all.ps1 -SkipBuild -Only <unit>`, or change `build_units.py` and rebuild. A rebuild overwrites hand edits in `models/`.
+
 ## 1. Try it without a model
 
 The script can build a simple test trooper. This checks the whole path: Blender → frames → sprite lab → game. In PowerShell, from the project folder (this is the path of the Steam install on this PC; a blender.org install is usually under `C:\Program Files\Blender Foundation\`):

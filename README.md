@@ -190,7 +190,7 @@ Anything donated before a war starts is queued and deploys when the war begins.
 
 ![voidfront banner](brand/voidfront/banner-main-1200x480.png)
 
-**Sprite pipeline (for real art):** units can be drawn from sprite sheets instead of code. `sprite-lab.html` generates placeholder sheets in the exact layout the game expects, exports guides and templates for an artist, AI image tool or 3D renderer, and imports finished art as a full sheet or loose frames. Units with real art use it and all others stay code-drawn, so art can be added one unit at a time. Units, frame counts, directions, anchors and the 3D camera angles are in [`sprites/README.md`](sprites/README.md). To render 3D models straight into those frames, use [`tools/blender/render_sprites.py`](tools/blender/README.md); its `--demo` mode builds a test model, so you can try the whole path before you have a real one. The `sprites` URL parameter is `art` (default), `all` (also placeholders) or `off`.
+**Sprite pipeline (for real art):** units can be drawn from sprite sheets instead of code. `sprite-lab.html` generates placeholder sheets in the exact layout the game expects, exports guides and templates for an artist, AI image tool or 3D renderer, and imports finished art as a full sheet or loose frames. Units with real art use it and all others stay code-drawn, so art can be added one unit at a time. Units, frame counts, directions, anchors and the 3D camera angles are in [`sprites/README.md`](sprites/README.md). To render 3D models straight into those frames, use [`tools/blender/render_sprites.py`](tools/blender/README.md); its `--demo` mode builds a test model, so you can try the whole path before you have a real one. **The game ships with real 3D unit art:** `models/` holds rigged, animated Blender models for every unit and faction, built by `tools/blender/build_units.py` and rendered into `sprites/` by `tools/blender/make_all.ps1`. The `sprites` URL parameter is `art` (default), `all` (also placeholders) or `off`.
 
 **Test keys:** `J` enlist, `1`–`4` each support tier, `T` tip, `B` bits, `S` sub, `R` raid, `Enter` start, `Esc` reset. **Camera:** arrows, `+` `-`, `O` overview, `C` auto.
 
@@ -236,7 +236,8 @@ js/war/sim.js     war simulation: AI, vehicles, lattice capture, spawns, votes, 
 js/war/camera.js  auto-director camera (follows the biggest fight) + manual controls
 js/war/sprites.js sprite-sheet spec, loader and drawing (falls back to code-drawn art)
 sprite-lab.html   bake placeholders, preview, export templates, import art (saves to sprites/)
-tools/blender/    render_sprites.py: renders a 3D model into sprite frames with the game's camera
+tools/blender/    build_units.py (21 rigged unit models), make_all.ps1 (build + render all), render_sprites.py, preview.py
+models/           the unit models as .blend files
 js/war/render.js  camera-culled, depth-sorted battlefield, lighting, labels, minimap, HUD, briefing/debrief
 js/war/fx.js      particles, tracers, shock rings, orbital beams, shake
 js/war/sfx.js     synthesized weapons/explosions, ambient drone, spoken announcer
