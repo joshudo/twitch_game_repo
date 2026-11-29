@@ -17,16 +17,16 @@
     heavy:   { hp: 190, speed: 56, range: 250, sight: 340, dmg: 34, splash: 62, cd: 1.6, acc: 0.8, r: 14, rocket: 1, antiVeh: 2 },
     medic:   { hp: 90,  speed: 86, range: 190, sight: 300, dmg: 5, burst: 2, gap: 0.12, cd: 0.7, acc: 0.65, r: 11, heal: 24 },
     sniper:  { hp: 75,  speed: 68, range: 470, sight: 540, dmg: 78, cd: 2.8, acc: 0.88, r: 10, aim: 0.7 },
-    walker:  { hp: 1500, speed: 42, range: 330, sight: 420, dmg: 46, splash: 78, cd: 1.15, acc: 0.85, r: 28, rocket: 1, mg: { dmg: 7, cd: 0.11, range: 260 } },
-    tank:    { hp: 900, speed: 72, range: 380, sight: 460, dmg: 62, splash: 70, cd: 2.2, acc: 0.85, r: 30, rocket: 1, mg: { dmg: 6, cd: 0.14, range: 240 } },
-    air:     { hp: 650, speed: 160, range: 360, sight: 480, dmg: 36, splash: 60, cd: 1.3, acc: 0.85, r: 34, rocket: 1, mg: { dmg: 6, cd: 0.1, range: 300 } },
+    walker:  { hp: 1500, speed: 48, range: 420, sight: 520, dmg: 46, splash: 90, cd: 1.15, acc: 0.85, r: 62, rocket: 1, mg: { dmg: 7, cd: 0.11, range: 260 } },
+    tank:    { hp: 900, speed: 95, range: 480, sight: 560, dmg: 62, splash: 80, cd: 2.2, acc: 0.85, r: 82, rocket: 1, mg: { dmg: 6, cd: 0.14, range: 240 } },
+    air:     { hp: 650, speed: 220, range: 480, sight: 600, dmg: 36, splash: 70, cd: 1.3, acc: 0.85, r: 120, rocket: 1, mg: { dmg: 6, cd: 0.1, range: 300 } },
   };
   const VEH = { tank: 1, air: 1, walker: 1 };
   const CLASS_ALIAS = { trooper: 'trooper', rifle: 'trooper', rifleman: 'trooper', soldier: 'trooper', heavy: 'heavy', rocket: 'heavy', rockets: 'heavy', medic: 'medic', heal: 'medic', healer: 'medic', doc: 'medic', sniper: 'sniper', snipe: 'sniper', marksman: 'sniper' };
   const ORDER_ALIAS = { push: 'push', attack: 'push', advance: 'push', charge: 'push', assault: 'push', hold: 'hold', defend: 'hold', def: 'hold', fortify: 'hold', dig: 'hold' };
   const ABIL_ALIAS = { grenade: 'grenade', nade: 'grenade', frag: 'grenade', g: 'grenade', stim: 'stim', adrenaline: 'stim', rage: 'stim', shield: 'shield', sh: 'shield', barrier: 'shield', bubble: 'shield' };
   const WEAPON_COL = ['#ffc46a', '#5fe8ff', '#ff7a5a'];
-  const HQ_HP = 12000, HQ_R = 130, POINT_R = 150, CAP_RATE = 0.12, SCORE_TICK = 4, RESPAWN = 6, VOTE_WINDOW = 45;
+  const HQ_HP = 12000, HQ_R = 180, POINT_R = 150, CAP_RATE = 0.12, SCORE_TICK = 4, RESPAWN = 6, VOTE_WINDOW = 45;
   const CELL = 300, HCOLS = Math.ceil(W.WW / CELL), HROWS = Math.ceil(W.WH / CELL);
 
   // ---------------- state ----------------
@@ -67,7 +67,12 @@
       if (gs.length === 1) { p.owner = p.capF = gs[0].gate; p.prog = 1; }
     }
     G.obstacles = G.rocks.map(r => ({ x: r.x, y: r.y, r: r.r }));
-    for (const p of G.points) for (const b of p.buildings) G.obstacles.push({ x: b.x, y: b.y, r: b.r });
+    for (const b of C.structures) G.obstacles.push({ x: b.x, y: b.y, r: b.r });
+    for (const p of C.props) {
+      // low cover: infantry steer around it but can climb over when blocked; vehicles cannot pass
+      if (p.type === 'wall') for (const k of [-1, 1]) G.obstacles.push({ x: p.x + Math.cos(p.a) * 28 * k, y: p.y + Math.sin(p.a) * 28 * k, r: 28, low: true });
+      else G.obstacles.push({ x: p.x, y: p.y, r: p.type === 'trap' ? 20 : 38, low: true });
+    }
     for (const s of G.side) G.obstacles.push({ x: s.hq.x, y: s.hq.y, r: HQ_R });
   }
   const pointName = p => p.name;
@@ -85,7 +90,7 @@
   function makeUnit(f, cls, owner, kind = 'inf') {
     const c = CLS[cls];
     const u = { id: uid++, f, cls, kind, owner, name: owner ? owner.name : `${F[f].cs}-${(csn++ % 89) + 10}`,
-      x: G.side[f].hq.x, y: G.side[f].hq.y, z: kind === 'air' ? 150 : 0, vx: 0, vy: 0, hp: c.hp, maxHp: c.hp, r: c.r, alive: false, inPod: false,
+      x: G.side[f].hq.x, y: G.side[f].hq.y, z: kind === 'air' ? 330 : 0, vx: 0, vy: 0, hp: c.hp, maxHp: c.hp, r: c.r, alive: false, inPod: false,
       respawnT: 0, deadT: 0, aim: 0, waim: 0, heading: 0, walk: Math.random() * 6, moving: false, dist: 0,
       cd: Math.random(), burst: 0, burstT: 0, mgcd: 0, gcd: 0, target: null, hqTarget: null, healTarget: null, goal: null,
       thinkT: Math.random() * 0.3, flash: 0, muzzle: 0, stimT: 0, shieldHp: 0, shieldT: 0, aimT: 0, life: 0,
@@ -116,7 +121,7 @@
     const goal = pickGoal(u);
     const n = spawnNode(u, goal);
     let x, y;
-    if (n.gate >= 0) { const a = Math.atan2(G.cont.center.y - n.y, G.cont.center.x - n.x) + R(-1, 1), d = R(190, 260); x = n.x + Math.cos(a) * d; y = n.y + Math.sin(a) * d; }
+    if (n.gate >= 0) { const a = Math.atan2(G.cont.center.y - n.y, G.cont.center.x - n.x) + R(-1, 1), d = R(230, 300); x = n.x + Math.cos(a) * d; y = n.y + Math.sin(a) * d; }
     else { x = n.spawn.x + R(-30, 30); y = n.spawn.y + R(-24, 24); }
     u.x = clamp(x, 40, W.WW - 40); u.y = clamp(y, 40, W.WH - 40); u.vx = u.vy = 0; u.alive = true; u.hp = u.maxHp; u.deadT = 0;
     u.target = null; u.stimT = 0; u.shieldHp = 0; u.streak = 0; u.goal = goal; u.stuckT = 0; u.lastD = 1e9;
@@ -322,8 +327,8 @@
     if (!air) for (const s of G.side) if (s.f !== src.f && Math.hypot(s.hq.x - x, s.hq.y - y) < rad + HQ_R) hurtHQ(s.hq, dmg * hqMult, src);
   }
   function weaponFx(f, x, y, size) { if (F[f].key === 'cobalt') fx.zap(x, y, size, F[f].color); else fx.explode(x, y, size, f === 2 ? '#ff5a2a' : '#ff9a3a'); }
-  const gunZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 54 : u.kind === 'tank' ? 30 : 16 * (u.cls === 'heavy' ? 1.2 : 1);
-  const bodyZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 40 : u.kind === 'tank' ? 20 : 15;
+  const gunZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 150 : u.kind === 'tank' ? 95 : 16 * (u.cls === 'heavy' ? 1.2 : 1);
+  const bodyZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 110 : u.kind === 'tank' ? 60 : 15;
 
   function shoot(u, tx, ty, target, dmg, acc, weapon, w = 2) {
     const c = CLS[u.cls], d = Math.hypot(tx - u.x, ty - u.y);
@@ -369,6 +374,20 @@
     const pick = open.length > 2 && k > 0.85 ? open[2] : open.length > 1 && k > 0.55 ? open[1] : open[0];
     return at(pick);
   }
+  // armour follows the road lattice between bases (roads are kept clear of buildings and rocks)
+  function nearestNode(x, y) { let b = null, bd = 1e9; for (const n of G.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; b = n; } } return b; }
+  function roadWaypoint(u, goal) {
+    const a = nearestNode(u.x, u.y), b = nearestNode(goal.x, goal.y);
+    if (!a || !b || a === b) return goal;
+    const prev = new Map([[a, null]]), q = [a];
+    while (q.length) { const n = q.shift(); if (n === b) break; for (const m of n.adj) if (!prev.has(m)) { prev.set(m, n); q.push(m); } }
+    if (!prev.has(b)) return goal;
+    let n = b; const path = [];
+    while (n) { path.unshift(n); n = prev.get(n); }
+    // already at the first node: head for the next one; otherwise get onto the road at the first node
+    const next = Math.hypot(a.x - u.x, a.y - u.y) < 200 && path.length > 1 ? path[1] : path[0];
+    return path.length === 2 && next === b ? goal : next;
+  }
   function think(u) {
     const c = CLS[u.cls];
     let best = null, bd = c.sight;
@@ -382,6 +401,7 @@
     u.hqTarget = null;
     if (!best && u.kind !== 'air') for (const h of enemyHQs(u.f)) if (dist(u, h) < c.range + HQ_R) { u.hqTarget = h; break; }
     u.goal = pickGoal(u);
+    u.wp = VEH[u.kind] && u.kind !== 'air' ? roadWaypoint(u, u.goal) : null;
     if (c.heal) {
       let hb = null, hr = 0.92;
       for (const o of G.units) if (o.alive && o.f === u.f && o !== u && o.kind === 'inf' && dist(u, o) < 300 && o.hp / o.maxHp < hr) { hr = o.hp / o.maxHp; hb = o; }
@@ -424,8 +444,10 @@
     } else if (u.hqTarget) {
       if (dist(u, u.hqTarget) > c.range + HQ_R * 0.5) { dx = u.hqTarget.x - u.x; dy = u.hqTarget.y - u.y; } else move = false;
     } else if (u.goal) {
-      dx = u.goal.x - u.x; dy = u.goal.y - u.y;
-      if (Math.hypot(dx, dy) < 16) move = false;
+      const w = u.wp && u.wp !== u.goal && Math.hypot(u.goal.x - u.x, u.goal.y - u.y) > 260 ? u.wp : u.goal;
+      dx = w.x - u.x; dy = w.y - u.y;
+      if (w !== u.goal && Math.hypot(dx, dy) < 150) { dx = u.goal.x - u.x; dy = u.goal.y - u.y; }
+      if (Math.hypot(dx, dy) < (VEH[u.kind] ? 150 : 16)) move = false;   // vehicles can't turn on a dime: park near the goal instead of circling it
     } else move = false;
     let vx = 0, vy = 0;
     if (move) {
@@ -435,7 +457,8 @@
         for (const o of G.obstacles) {
           const ox = o.x - u.x, oy = o.y - u.y;
           if (Math.abs(ox) > 260 || Math.abs(oy) > 260) continue;
-          const od = Math.hypot(ox, oy), clear = o.r + u.r + 46;
+          if (o.low && (VEH[u.kind] || u.detourT > 0)) continue; // armour rolls over low cover; blocked infantry climb it
+          const od = Math.hypot(ox, oy), clear = o.r + (VEH[u.kind] ? u.r * 0.5 : u.r) + (o.low && !VEH[u.kind] ? 18 : 46);
           if (od < clear && (ox * vx + oy * vy) > 0) {
             const k = (1 - od / clear) * 1.7, side = (ox * vy - oy * vx) > 0 ? 1 : -1;
             vx += -oy / od * side * spd * k; vy += ox / od * side * spd * k;
@@ -468,9 +491,10 @@
     u.x += u.vx * dt; u.y += u.vy * dt;
     if (!air) {
       for (const o of G.obstacles) {
+        if (o.low) continue; // low cover never hard-blocks: infantry climb it, armour crushes it
         const ox = u.x - o.x, oy = u.y - o.y;
         if (Math.abs(ox) > 200 || Math.abs(oy) > 200) continue;
-        const d = Math.hypot(ox, oy), min = o.r * 0.9 + u.r;
+        const d = Math.hypot(ox, oy), min = o.r * 0.9 + (VEH[u.kind] ? u.r * 0.5 : u.r);
         if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; }
       }
     }

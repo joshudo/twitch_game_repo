@@ -23,27 +23,27 @@ BB.SPRITES = {
   "walker_helios": {
    "file": "walker_helios.png",
    "baked": false,
-   "v": 1795989073126
+   "v": 1795990220987
   },
   "tank_helios": {
    "file": "tank_helios.png",
    "baked": false,
-   "v": 1795989158207
+   "v": 1795990423116
   },
   "turret_helios": {
    "file": "turret_helios.png",
    "baked": false,
-   "v": 1795989163490
+   "v": 1795990435293
   },
   "gunship_helios": {
    "file": "gunship_helios.png",
    "baked": false,
-   "v": 1795989234186
+   "v": 1795990609975
   },
   "shadow_helios": {
    "file": "shadow_helios.png",
    "baked": false,
-   "v": 1795989240088
+   "v": 1795990641131
   },
   "trooper_cobalt": {
    "file": "trooper_cobalt.png",
@@ -68,27 +68,27 @@ BB.SPRITES = {
   "walker_cobalt": {
    "file": "walker_cobalt.png",
    "baked": false,
-   "v": 1795989102674
+   "v": 1795990293139
   },
   "tank_cobalt": {
    "file": "tank_cobalt.png",
    "baked": false,
-   "v": 1795989189883
+   "v": 1795990497068
   },
   "turret_cobalt": {
    "file": "turret_cobalt.png",
    "baked": false,
-   "v": 1795989195302
+   "v": 1795990507924
   },
   "gunship_cobalt": {
    "file": "gunship_cobalt.png",
    "baked": false,
-   "v": 1795989245280
+   "v": 1795990670430
   },
   "shadow_cobalt": {
    "file": "shadow_cobalt.png",
    "baked": false,
-   "v": 1795989250541
+   "v": 1795990701707
   },
   "trooper_ashen": {
    "file": "trooper_ashen.png",
@@ -113,32 +113,102 @@ BB.SPRITES = {
   "walker_ashen": {
    "file": "walker_ashen.png",
    "baked": false,
-   "v": 1795989131346
+   "v": 1795990359924
   },
   "tank_ashen": {
    "file": "tank_ashen.png",
    "baked": false,
-   "v": 1795989222970
+   "v": 1795990570102
   },
   "turret_ashen": {
    "file": "turret_ashen.png",
    "baked": false,
-   "v": 1795989228392
+   "v": 1795990581179
   },
   "gunship_ashen": {
    "file": "gunship_ashen.png",
    "baked": false,
-   "v": 1795989255422
+   "v": 1795990730273
   },
   "shadow_ashen": {
    "file": "shadow_ashen.png",
    "baked": false,
-   "v": 1795989260338
+   "v": 1795990760754
   },
   "trooper_helios": {
    "file": "trooper_helios.png",
    "baked": false,
    "v": 1795988482539
+  },
+  "bld_bunker": {
+   "file": "bld_bunker.png",
+   "baked": false,
+   "v": 1795990765969
+  },
+  "bld_tower": {
+   "file": "bld_tower.png",
+   "baked": false,
+   "v": 1795990769955
+  },
+  "bld_gen": {
+   "file": "bld_gen.png",
+   "baked": false,
+   "v": 1795990773666
+  },
+  "bld_depot": {
+   "file": "bld_depot.png",
+   "baked": false,
+   "v": 1795990778477
+  },
+  "bld_turret": {
+   "file": "bld_turret.png",
+   "baked": false,
+   "v": 1795990781895
+  },
+  "bld_bay": {
+   "file": "bld_bay.png",
+   "baked": false,
+   "v": 1795990788572
+  },
+  "bld_ruin": {
+   "file": "bld_ruin.png",
+   "baked": false,
+   "v": 1795990792373
+  },
+  "bld_wreck": {
+   "file": "bld_wreck.png",
+   "baked": false,
+   "v": 1795990795977
+  },
+  "gate_helios": {
+   "file": "gate_helios.png",
+   "baked": false,
+   "v": 1795990801143
+  },
+  "gate_cobalt": {
+   "file": "gate_cobalt.png",
+   "baked": false,
+   "v": 1795990806620
+  },
+  "gate_ashen": {
+   "file": "gate_ashen.png",
+   "baked": false,
+   "v": 1795990811837
+  },
+  "prop_wall": {
+   "file": "prop_wall.png",
+   "baked": false,
+   "v": 1795990814779
+  },
+  "prop_sandbag": {
+   "file": "prop_sandbag.png",
+   "baked": false,
+   "v": 1795990817446
+  },
+  "prop_trap": {
+   "file": "prop_trap.png",
+   "baked": false,
+   "v": 1795990820348
   }
  }
 };

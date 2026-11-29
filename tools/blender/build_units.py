@@ -495,6 +495,7 @@ def walker(fac):
             s = fl + 0.001; a.pose.bones['muzzle'].scale = (s, s, s)
         return f
     action(arm, 'shoot', [(1, shoot(1, 1)), (3, shoot(0.4, 0.4)), (5, shoot(0, 0))], hid)
+    arm.scale = (1.65, 1.65, 1.65)   # ~7 m tall assault walker
     return arm
 
 # ---------------- tank (hull + Turret* parts) ----------------
@@ -610,6 +611,7 @@ def tank(fac):
             s = fl + 0.001; a.pose.bones['muzzle'].scale = (s, s, s)
         return f
     action(arm, 'fire', [(1, fire(1, 1)), (3, fire(0.5, 0.3)), (5, fire(0, 0))], hid)
+    arm.scale = (1.7, 1.7, 1.7)   # real main-battle-tank size: ~7.5 m hull, ~9.5 m with the gun
     return arm
 
 # ---------------- gunship ----------------
@@ -662,6 +664,7 @@ def gunship(fac):
                                   rbox('BellyGlow', (2.4, 0.5, 0.03), (-0.1, 0, z - 0.59), m=M['glow'], r=0.01)]
     attach(arm, 'body', *parts)
     action(arm, 'fly', [(1, lambda a: rot(a, 'body', (1, 0, 0), 0)), (5, lambda a: move(a, 'body', (0, 0, 0.06))), (9, lambda a: None)])
+    arm.scale = (2.3, 2.3, 2.3)   # real gunship size: ~14.5 m wingspan, ~12 m long
     return arm
 
 # ---------------- main ----------------

@@ -513,7 +513,7 @@ window.BB = window.BB || {};
     g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx - w / 2, by - h); g.lineTo(cx + w / 2, by - h); g.stroke();
   }
   const HQ_BASE = { w: 236, d: 130, h: 36 };
-  const hqTurrets = [{ dx: -96, dy: -HQ_BASE.h - 24 }, { dx: 96, dy: -HQ_BASE.h - 24 }];
+  const hqTurrets = [{ dx: -140, dy: -HQ_BASE.h - 24 }, { dx: 140, dy: -HQ_BASE.h - 24 }];
   function hq(g, x, y, fi, o = {}) {
     const f = F[fi], t = o.t || 0, fl = o.flash || 0, hp = o.hp != null ? o.hp : 1;
     const C = c => fl > 0 ? mix(c, '#ffffff', Math.min(0.7, fl)) : c;

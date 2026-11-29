@@ -90,12 +90,12 @@
     if (!u.alive || u.inPod) return;
     if (u.owner && u.kind === 'inf') { g.strokeStyle = A.rgba(F[u.f].color, 0.75); g.lineWidth = 1.5; A.ell(g, x, y, 15 * US, 6 * US); g.stroke(); }
     if (u.kind === 'walker') {
-      g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 44 * US, 15 * US); g.stroke();
+      g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 110, 40); g.stroke();
       const key = 'walker_' + F[u.f].key, shooting = u.muzzle > 0.05;
-      if (!SP.draw(g, key, shooting ? 'shoot' : 'walk', shooting ? (1 - u.muzzle) * 2 : u.moving ? (u.walk / TAU * 6) % 6 : 0, u.aim, x, y, US * 1.05, { flash: u.flash }))
-        A.walker(g, x, y, US * 1.05, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
+      if (!SP.draw(g, key, shooting ? 'shoot' : 'walk', shooting ? (1 - u.muzzle) * 2 : u.moving ? (u.walk / TAU * 6) % 6 : 0, u.aim, x, y, 1, { flash: u.flash }))
+        A.walker(g, x, y, US * 2.2, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
     } else if (u.kind === 'tank') {
-      const fk = F[u.f].key, sc = US * 0.85;
+      const fk = F[u.f].key, sc = 1;
       // hull and turret are separate sheets so the turret can track targets while the hull drives
       if (SP.has('tank_' + fk) && SP.has('turret_' + fk)) {
         SP.draw(g, 'tank_' + fk, 'move', Math.floor(u.dist / 6) % 4, u.heading, x, y, sc, { flash: u.flash });
@@ -109,6 +109,27 @@
     }
   }
 
+  // buildings: 3D-rendered sprite when available (lights in the holder's colour), else the code-drawn fallback
+  const ownerColor = b => !b.node ? null : b.node.gate >= 0 ? F[b.node.gate].color : b.node.owner >= 0 ? F[b.node.owner].color : '#9fb0c0';
+  function drawStructure(g, b) {
+    const x = SX(b.x), y = SY(b.y), col = ownerColor(b);
+    if (!SP.drawStructure(g, 'bld_' + b.type, x, y, 1, col, { flip: b.flip && b.type !== 'tower', pulse: 0.8 + 0.2 * Math.sin(G.t * 2 + (b.seed || 0)) })) {
+      if (['bunker', 'tower', 'gen', 'depot'].includes(b.type)) A.building(g, b, x, y, col, G.t);
+      else { g.fillStyle = b.type === 'ruin' || b.type === 'wreck' ? '#1c1816' : '#3a3f46'; A.ell(g, x, y - 10, b.r * 0.8, b.r * 0.45); g.fill(); }
+    }
+    // ruins and wrecks keep smouldering
+    if ((b.type === 'ruin' || b.type === 'wreck') && Math.random() < 0.05) fx.smoke(b.x + (Math.random() - 0.5) * 40, b.y, 20, 1, 12, 0.25);
+    if (b.type === 'wreck' && (b.seed || 0) % 3 === 0) A.glow(g, x, y - 14, 18, '#ff6a1a', 0.35 + 0.25 * Math.sin(G.t * 9 + b.x));
+  }
+  function drawProp(g, pr) {
+    const x = SX(pr.x), y = SY(pr.y);
+    if (SP.draw(g, 'prop_' + pr.type, 'base', 0, pr.a, x, y, 1)) return;
+    // fallback: simple concrete block / hedgehog
+    g.save(); g.translate(x, y);
+    if (pr.type === 'trap') { g.strokeStyle = '#5a3424'; g.lineWidth = 4; for (const a of [0.6, -0.6, 1.57]) { g.beginPath(); g.moveTo(-Math.cos(a) * 14, -Math.sin(a) * 14 - 12); g.lineTo(Math.cos(a) * 14, Math.sin(a) * 14 - 12); g.stroke(); } }
+    else { const c = Math.cos(pr.a), s2 = Math.sin(pr.a) * TILT; g.fillStyle = pr.type === 'sandbag' ? '#7a6a52' : '#6e6a63'; A.poly(g, [[-c * 50, -s2 * 50 - 30], [c * 50, s2 * 50 - 30], [c * 50, s2 * 50], [-c * 50, -s2 * 50]]); g.fill(); }
+    g.restore();
+  }
   function drawWorld(g) {
     const v = cam.view(220);
     const sx = Math.max(0, v.x0), sy = Math.max(0, v.y0), sw = Math.min(W.PW, v.x1) - sx, sh = Math.min(W.PH, v.y1) - sy;
@@ -121,21 +142,23 @@
     const list = [];
     for (const r of G.rocks) if (inView(SX(r.x), SY(r.y), r.r)) list.push([SY(r.y) + r.r * TILT * 0.4, 'rock', r]);
     for (const s of G.side) if (inView(SX(s.hq.x), SY(s.hq.y), 300)) list.push([SY(s.hq.y) + 30, 'hq', s.hq]);
-    for (const p of G.points) {
-      if (!inView(SX(p.x), SY(p.y), 300)) continue;
-      list.push([SY(p.y), 'pylon', p]);
-      for (const b of p.buildings) list.push([SY(b.y) + 8, 'bld', b, p]);
-    }
+    for (const p of G.points) if (inView(SX(p.x), SY(p.y), 300)) list.push([SY(p.y), 'pylon', p]);
+    for (const b of G.cont.structures) if (inView(SX(b.x), SY(b.y), 260)) list.push([SY(b.y) + b.r * TILT * 0.3, 'bld', b]);
+    for (const pr of G.cont.props) if (inView(SX(pr.x), SY(pr.y), 80)) list.push([SY(pr.y), 'prop', pr]);
     for (const u of G.units) if (u.kind !== 'air' && inView(SX(u.x), SY(u.y), 80)) list.push([SY(u.y), 'unit', u]);
     for (const p of G.pods) if (inView(SX(p.x), SY(p.y), 80)) list.push([SY(p.y) + 1, 'pod', p]);
     list.sort((a, b) => a[0] - b[0]);
     for (const [, kind, o, p] of list) {
       if (kind === 'unit') drawUnit(g, o);
       else if (kind === 'rock') A.rock(g, o, G.t);
-      else if (kind === 'bld') A.building(g, o, SX(o.x), SY(o.y), p.owner >= 0 ? F[p.owner].color : null, G.t);
+      else if (kind === 'bld') drawStructure(g, o);
+      else if (kind === 'prop') drawProp(g, o);
       else if (kind === 'hq') {
         if (!o.alive) g.globalAlpha = 0.5;
-        A.hq(g, SX(o.x), SY(o.y), o.f, { t: G.t, hp: o.hp / o.max, turret: o.turret, tflash: o.tflash, flash: o.flash });
+        if (SP.drawStructure(g, 'gate_' + F[o.f].key, SX(o.x), SY(o.y), 1, F[o.f].color, { pulse: 0.75 + 0.25 * Math.sin(G.t * 3) })) {
+          for (let i = 0; i < 2; i++) if (o.tflash[i] > 0) A.glow(g, SX(o.x) + A.hqTurrets[i].dx * 0.9, SY(o.y) - 40, 26, '#ffcf6a', o.tflash[i]);
+          if (o.flash > 0) { g.save(); g.globalAlpha = o.flash * 0.4; A.glow(g, SX(o.x), SY(o.y) - 80, 160, '#ffffff', 1); g.restore(); }
+        } else A.hq(g, SX(o.x), SY(o.y), o.f, { t: G.t, hp: o.hp / o.max, turret: o.turret, tflash: o.tflash, flash: o.flash });
         g.globalAlpha = 1;
         if (o.hp < o.max * 0.5 && Math.random() < 0.3) fx.smoke(o.x + (Math.random() - 0.5) * 160, o.y, 60, 1, 14, 0.3);
       } else if (kind === 'pylon') A.pylon(g, SX(o.x), SY(o.y), { color: o.owner >= 0 ? F[o.owner].color : A.NEUTRAL, letter: o.letter, t: G.t });
@@ -167,7 +190,7 @@
     // aircraft fly above everything on the ground
     for (const u of G.units) {
       if (u.kind !== 'air' || !u.alive || !inView(SX(u.x), SY(u.y), 200)) continue;
-      const fk = F[u.f].key, x = SX(u.x), y = SY(u.y), sc = US * 0.8;
+      const fk = F[u.f].key, x = SX(u.x), y = SY(u.y), sc = 1;
       if (SP.has('gunship_' + fk) && SP.has('shadow_' + fk)) {
         SP.draw(g, 'shadow_' + fk, 'shadow', 0, u.heading, x + u.z * 0.25 * sc, y, sc);
         SP.draw(g, 'gunship_' + fk, 'fly', Math.floor(G.t * 4) % 2, u.heading, x, y - u.z * sc, sc, { flash: u.flash });
@@ -211,8 +234,8 @@
     const radios = [];
     for (const u of G.units) {
       if (!u.alive || u.inPod) continue;
-      const h = u.kind === 'walker' ? 92 : u.kind === 'tank' ? 64 : u.kind === 'air' ? u.z + 40 : 46;
-      const [x, top] = scr(u.x, u.y, h * US);
+      const h = u.kind === 'walker' ? 245 : u.kind === 'tank' ? 150 : u.kind === 'air' ? u.z + 110 : 46 * US;
+      const [x, top] = scr(u.x, u.y, h);
       if (!onScreen(x, top)) continue;
       if (u.owner) {
         const name = u.kind === 'walker' ? '⬢ ' + u.name : u.name;

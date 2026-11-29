@@ -135,6 +135,7 @@ $('bakeAll').onclick = async () => {
   const msg = $('bakeMsg'); let n = 0, kept = 0;
   try {
     for (const key of KEYS) {
+      if (['structure', 'prop'].includes(SP.KEYS[key])) continue; // buildings come from Blender only
       const e = man.sheets[key];
       if (e && !e.baked) { kept++; continue; } // never overwrite imported art
       msg.textContent = `Baking ${key}…`; await new Promise(r => setTimeout(r));

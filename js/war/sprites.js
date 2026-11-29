@@ -14,16 +14,22 @@ window.BB = window.BB || {};
   const SPEC = {
     infantry: { fw: 128, fh: 136, ax: 64, ay: 92, bake: 1.6, dirs: 8, anims: [['walk', 8, 10, true], ['shoot', 3, 18, false], ['die', 6, 10, false]],
       angle: 'screen', note: 'Troopers. Angle = where the weapon points on screen.' },
-    walker: { fw: 224, fh: 176, ax: 112, ay: 160, bake: 1.6, dirs: 8, anims: [['walk', 6, 8, true], ['shoot', 2, 12, false]],
+    walker: { fw: 360, fh: 320, ax: 180, ay: 260, bake: 1, dirs: 8, anims: [['walk', 6, 8, true], ['shoot', 2, 12, false]],
       angle: 'screen', note: 'Assault walker (paid). Angle = where the cannon points on screen.' },
-    tank: { fw: 224, fh: 192, ax: 112, ay: 132, bake: 1.8, dirs: 16, anims: [['move', 4, 12, true]],
+    tank: { fw: 360, fh: 320, ax: 180, ay: 200, bake: 1, dirs: 16, anims: [['move', 4, 12, true]],
       angle: 'ground', note: 'Tank hull without the turret. Angle = hull heading on the ground.' },
-    turret: { fw: 224, fh: 192, ax: 112, ay: 132, bake: 1.8, dirs: 16, anims: [['aim', 1, 1, true], ['fire', 2, 14, false]],
+    turret: { fw: 360, fh: 320, ax: 180, ay: 200, bake: 1, dirs: 16, anims: [['aim', 1, 1, true], ['fire', 2, 14, false]],
       angle: 'ground', note: 'Tank turret, drawn on top of the hull at the same anchor. Angle = barrel heading on the ground.' },
-    gunship: { fw: 224, fh: 160, ax: 112, ay: 96, bake: 1.6, dirs: 16, anims: [['fly', 2, 6, true]],
+    gunship: { fw: 540, fh: 400, ax: 270, ay: 200, bake: 1, dirs: 16, anims: [['fly', 2, 6, true]],
       angle: 'ground', note: 'Gunship body at zero altitude (the game lifts it). Angle = heading on the ground.' },
-    shadow: { fw: 224, fh: 120, ax: 112, ay: 60, bake: 1.6, dirs: 16, anims: [['shadow', 1, 1, true]],
+    shadow: { fw: 540, fh: 340, ax: 270, ay: 170, bake: 1, dirs: 16, anims: [['shadow', 1, 1, true]],
       angle: 'ground', note: 'Gunship ground shadow (dark, semi-transparent).' },
+    // buildings face one fixed way, like classic RTS structures; their light strips are a separate white layer
+    // that the game tints with the colour of whoever holds the base
+    structure: { fw: 560, fh: 440, ax: 280, ay: 330, bake: 1, dirs: 1, anims: [['base', 1, 1, true], ['lights', 1, 1, true]],
+      angle: 'ground', note: 'Building at a fixed 3/4 angle. Row 1 = building with lights off, row 2 = only the light strips in white.' },
+    prop: { fw: 160, fh: 128, ax: 80, ay: 84, bake: 1, dirs: 16, anims: [['base', 1, 1, true]],
+      angle: 'ground', note: 'Wall sections, sandbags, tank traps. Angle = the way the piece runs on the ground.' },
   };
   const INF = ['trooper', 'heavy', 'medic', 'sniper'];
   const FACTIONS = ['helios', 'cobalt', 'ashen'];
@@ -33,11 +39,15 @@ window.BB = window.BB || {};
     for (const c of INF) KEYS[`${c}_${f}`] = 'infantry';
     KEYS[`walker_${f}`] = 'walker'; KEYS[`tank_${f}`] = 'tank'; KEYS[`turret_${f}`] = 'turret';
     KEYS[`gunship_${f}`] = 'gunship'; KEYS[`shadow_${f}`] = 'shadow';
+    KEYS[`gate_${f}`] = 'structure';
   }
+  const BUILDINGS = ['bunker', 'tower', 'gen', 'depot', 'turret', 'bay', 'ruin', 'wreck'];
+  for (const b of BUILDINGS) KEYS['bld_' + b] = 'structure';
+  for (const b of ['wall', 'sandbag', 'trap']) KEYS['prop_' + b] = 'prop';
   // layout helpers shared by the game and the sprite lab
   function layout(type, over) {
     const s = Object.assign({}, SPEC[type], over || {});
-    const stored = s.dirs / 2 + 1, anims = {};
+    const stored = Math.floor(s.dirs / 2) + 1, anims = {};
     let row = 0, cols = 1;
     for (const [name, frames, fps, loop] of s.anims) { anims[name] = { row, frames, fps, loop }; row += stored; cols = Math.max(cols, frames); }
     return Object.assign(s, { type, stored, rows: row, cols, W: cols * s.fw, H: row * s.fh, animsBy: anims });
@@ -45,6 +55,7 @@ window.BB = window.BB || {};
   // stored direction k (0 = facing up/away, last = facing down/toward camera) → angle in radians
   const dirAngle = (L, k) => -Math.PI / 2 + k * (2 * Math.PI / L.dirs);
   function pickDir(L, angle) {
+    if (L.dirs === 1) return { k: 0, flip: false };
     const flip = Math.cos(angle) < -1e-6;
     let a = flip ? Math.PI - angle : angle;
     a = Math.atan2(Math.sin(a), Math.cos(a));
@@ -69,7 +80,8 @@ window.BB = window.BB || {};
   if (mode !== 'off') {
     const used = FACTIONS.slice(0, cfg.factions || 3);
     for (const [key, entry] of Object.entries(man)) {
-      if (!used.some(f => key.endsWith('_' + f))) continue;
+      const fac = FACTIONS.find(f => key.endsWith('_' + f));
+      if (fac && !used.includes(fac)) continue;
       if (entry.baked && mode !== 'all') continue;
       load(key, entry);
     }
@@ -93,5 +105,33 @@ window.BB = window.BB || {};
   }
   const has = key => !!(sheets[key] && sheets[key].ok);
 
-  BB.sprites = { SPEC, KEYS, INF, FACTIONS, layout, dirAngle, pickDir, draw, has, sheets, mode };
+  // buildings: draw the building, then its light strips tinted with the holder's colour (tints are cached)
+  const tints = {};
+  function tinted(sh, color) {
+    const id = sh.key + color; if (tints[id]) return tints[id];
+    const L = sh.L, A = L.animsBy.lights; if (!A) return null;
+    const c = document.createElement('canvas'); c.width = L.fw; c.height = L.fh;
+    const x = c.getContext('2d');
+    x.drawImage(sh.img, 0, A.row * L.fh, L.fw, L.fh, 0, 0, L.fw, L.fh);
+    x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, L.fw, L.fh);
+    return tints[id] = c;
+  }
+  function drawStructure(g, key, x, y, scale, color, o = {}) {
+    const sh = sheets[key];
+    if (!sh || !sh.ok) return false;
+    const L = sh.L, k2 = scale / L.bake, w = L.fw * k2, h = L.fh * k2;
+    g.save(); g.translate(x, y); if (o.flip) g.scale(-1, 1);
+    if (o.alpha != null) g.globalAlpha *= o.alpha;
+    g.drawImage(sh.img, 0, 0, L.fw, L.fh, -L.ax * k2, -L.ay * k2, w, h);
+    const lt = color && tinted(sh, color);
+    if (lt) {
+      const pulse = o.pulse != null ? o.pulse : 1;
+      g.globalAlpha *= pulse; g.drawImage(lt, -L.ax * k2, -L.ay * k2, w, h);
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha *= 0.55; g.drawImage(lt, -L.ax * k2, -L.ay * k2, w, h);
+    }
+    g.restore();
+    return true;
+  }
+
+  BB.sprites = { drawStructure, BUILDINGS, SPEC, KEYS, INF, FACTIONS, layout, dirAngle, pickDir, draw, has, sheets, mode };
 })();

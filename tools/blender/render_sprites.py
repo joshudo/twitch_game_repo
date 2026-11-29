@@ -44,13 +44,17 @@ from mathutils import Vector
 # ---------------- the sheet spec (must match js/war/sprites.js) ----------------
 SPEC = {
     'infantry': dict(fw=128, fh=136, ax=64, ay=92, dirs=8, angle='screen', anims=[('walk', 8, True), ('shoot', 3, False), ('die', 6, False)], fit=('height', 60)),
-    'walker':   dict(fw=224, fh=176, ax=112, ay=160, dirs=8, angle='screen', anims=[('walk', 6, True), ('shoot', 2, False)], fit=('height', 125)),
-    'tank':     dict(fw=224, fh=192, ax=112, ay=132, dirs=16, angle='ground', anims=[('move', 4, True)], fit=('length', 150)),
-    'turret':   dict(fw=224, fh=192, ax=112, ay=132, dirs=16, angle='ground', anims=[('aim', 1, True), ('fire', 2, False)], fit=('length', 150)),
-    'gunship':  dict(fw=224, fh=160, ax=112, ay=96, dirs=16, angle='ground', anims=[('fly', 2, True)], fit=('length', 160)),
-    'shadow':   dict(fw=224, fh=120, ax=112, ay=60, dirs=16, angle='ground', anims=[('shadow', 1, True)], fit=('length', 160)),
+    # every model is built at real size in metres and drawn at one shared scale: 33 px per metre (troopers ~60 px tall)
+    'walker':   dict(fw=360, fh=320, ax=180, ay=260, dirs=8, angle='screen', anims=[('walk', 6, True), ('shoot', 2, False)], fit=('ppu', 33)),
+    'tank':     dict(fw=360, fh=320, ax=180, ay=200, dirs=16, angle='ground', anims=[('move', 4, True)], fit=('ppu', 33)),
+    'turret':   dict(fw=360, fh=320, ax=180, ay=200, dirs=16, angle='ground', anims=[('aim', 1, True), ('fire', 2, False)], fit=('ppu', 33)),
+    'gunship':  dict(fw=540, fh=400, ax=270, ay=200, dirs=16, angle='ground', anims=[('fly', 2, True)], fit=('ppu', 33)),
+    'shadow':   dict(fw=540, fh=340, ax=270, ay=170, dirs=16, angle='ground', anims=[('shadow', 1, True)], fit=('ppu', 33)),
+    # buildings: one fixed 3/4 angle (heading 35 deg) and a lights-only pass; drawn 1:1 in the game's pixel space
+    'structure': dict(fw=560, fh=440, ax=280, ay=330, dirs=1, fixed=math.radians(35), angle='ground', anims=[('base', 1, True), ('lights', 1, True)], fit=('ppu', 33)),
+    'prop':     dict(fw=160, fh=128, ax=80, ay=84, dirs=16, angle='ground', anims=[('base', 1, True)], fit=('ppu', 33)),
 }
-BAKE = {'infantry': 1.6, 'walker': 1.6, 'tank': 1.8, 'turret': 1.8, 'gunship': 1.6, 'shadow': 1.6}
+BAKE = {'structure': 1, 'prop': 1, 'infantry': 1.6, 'walker': 1, 'tank': 1, 'turret': 1, 'gunship': 1, 'shadow': 1}
 TILT = 0.58                                  # the game squashes ground depth to 0.58
 ELEV = math.asin(TILT)                       # → camera 35.5° above the ground
 
@@ -80,6 +84,7 @@ def parse_args():
 def stored_dirs(spec):
     """(index, model heading in radians) for every stored direction: d0 faces away, then clockwise via east to facing the camera."""
     n = spec['dirs']
+    if n == 1: return [(0, spec.get('fixed', 0.0))]
     out = []
     for k in range(n // 2 + 1):
         a = -math.pi / 2 + k * 2 * math.pi / n
@@ -222,7 +227,8 @@ def main():
     if o['ppu']: ppu = o['ppu']
     else:
         kind, target = spec['fit']
-        if kind == 'height': size = max(1e-3, (hi.z - min(0.0, lo.z)) * math.cos(ELEV))
+        if kind == 'ppu': size = 1.0   # fixed scale: ppu = target
+        elif kind == 'height': size = max(1e-3, (hi.z - min(0.0, lo.z)) * math.cos(ELEV))
         else: size = max(1e-3, hi.x - lo.x, hi.y - lo.y)
         ppu = target / size
     # the game adds a gunship's altitude itself: centre the body on the ground origin; shadows cast from just above the ground
@@ -261,7 +267,7 @@ def main():
 
     # soft ground shadow (Cycles shadow catcher); the shadow sheet renders only the shadow
     catcher = None
-    if engine == 'CYCLES' and o['type'] in ('infantry', 'walker', 'tank', 'shadow'):
+    if engine == 'CYCLES' and o['type'] in ('infantry', 'walker', 'tank', 'shadow', 'structure', 'prop'):
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0))
         catcher = bpy.context.active_object; catcher.name = 'SpriteShadowCatcher'
         try: catcher.is_shadow_catcher = True
@@ -277,7 +283,29 @@ def main():
     total, missing = 0, []
     print(f'render_sprites: {o["type"]} · cell {fw}x{fh} · anchor {ax:.0f},{ay:.0f} · {ppu:.1f} px/unit · {engine}')
 
+    # light strips: objects named Light*. Base pass shows them switched off; the 'lights' pass renders only them, in white
+    lights = [ob for ob in visible if ob.name.startswith('Light')]
+    if lights:
+        def flat(name, rgb, emit):
+            m = bpy.data.materials.new(name)
+            if getattr(m, 'node_tree', None) is None: m.use_nodes = True
+            b = m.node_tree.nodes.get('Principled BSDF'); b.inputs['Base Color'].default_value = (*rgb, 1); b.inputs['Roughness'].default_value = 0.4
+            if emit:
+                k = 'Emission Color' if 'Emission Color' in b.inputs else 'Emission'
+                b.inputs[k].default_value = (*rgb, 1); b.inputs['Emission Strength'].default_value = emit
+            return m
+        lit_off, lit_on = flat('LightOff', (0.06, 0.065, 0.07), 0), flat('LightOn', (1, 1, 1), 6)
+    def set_lights(on):
+        for ob in lights:
+            for i in range(len(ob.material_slots)): ob.material_slots[i].material = lit_on if on else lit_off
+        for ob in visible:
+            if ob not in lights:
+                try: ob.is_holdout = on
+                except Exception: pass
+        if catcher is not None: catcher.hide_render = on
+
     for anim, frames, loop in spec['anims']:
+        if lights or anim == 'lights': set_lights(anim == 'lights')
         act_name = o['actions'].get(anim, anim)
         act = next((a for a in bpy.data.actions if a.name.lower() == act_name.lower()), None)
         if rig is not None and rig.animation_data is None: rig.animation_data_create()
@@ -292,7 +320,7 @@ def main():
         else:
             if rig is not None and rig.animation_data: rig.animation_data.action = None
             start = end = scene.frame_current
-            if frames > 1: missing.append(act_name)
+            if frames > 1 and o['type'] not in ('structure', 'prop'): missing.append(act_name)
         for f in range(frames):
             # loops skip the last key (it equals the first); one-shots end on their last key
             t = start + (end - start) * (f / frames if loop else (f / max(1, frames - 1)))

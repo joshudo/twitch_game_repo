@@ -44,37 +44,125 @@
     }
     nodes.forEach(n => n.adj = []);
     for (const [i, j] of links) { nodes[i].adj.push(nodes[j]); nodes[j].adj.push(nodes[i]); }
-    // names, letters, structures
+    // ---------------- base layouts: every base faces the enemy, like a real defended position ----------------
+    // footprint radius of each structure in world units (the game draws 33 px per metre)
+    const FOOT = { bunker: 78, tower: 46, gen: 70, depot: 110, turret: 52, bay: 190, ruin: 76, wreck: 66 };
+    const structures = [], props = [];
+    const angN = a => Math.atan2(Math.sin(a), Math.cos(a));
+    const inside = (x, y, m = 70) => x > m && x < WW - m && y > m && y < WH - m;
+    const roadClear = (n, x, y, rad) => n.adj.every(m => {
+      const la = Math.atan2(m.y - n.y, m.x - n.x), dx = x - n.x, dy = y - n.y;
+      const along = dx * Math.cos(la) + dy * Math.sin(la), perp = Math.abs(-dx * Math.sin(la) + dy * Math.cos(la));
+      return along < 0 || perp > rad + 75;
+    });
+    const free = (x, y, rad) => inside(x, y) && structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 26) && props.every(p => Math.hypot(p.x - x, p.y - y) > rad + 50);
+    // the way this base faces: away from its own side of the map, toward the enemy gates
+    function frontOf(n) {
+      const own = n.gate >= 0 ? nodes[n.gate] : gates.reduce((b, g, f) => Math.hypot(g.x - n.x, g.y - n.y) < Math.hypot(b.x - n.x, b.y - n.y) ? Object.assign({}, g, { f }) : b, Object.assign({}, gates[0], { f: 0 }));
+      let vx = 0, vy = 0;
+      gates.forEach((g, f) => { if (Math.hypot(g.x - own.x, g.y - own.y) < 1) return; const d = Math.hypot(g.x - n.x, g.y - n.y) || 1; vx += (g.x - n.x) / d / d; vy += (g.y - n.y) / d / d; });
+      if (n.gate >= 0) { vx = WW / 2 - n.x; vy = WH / 2 - n.y; }
+      return Math.atan2(vy, vx);
+    }
+    function place(n, type, a0, spread, d0, d1, extra = {}) {
+      for (let k = 0; k < 24; k++) {
+        const a = a0 + (r() - 0.5) * 2 * spread, d = d0 + r() * (d1 - d0), rad = FOOT[type];
+        const x = n.x + Math.cos(a) * d, y = n.y + Math.sin(a) * d;
+        if (!roadClear(n, x, y, rad * 0.8) || !free(x, y, rad)) continue;
+        const s = Object.assign({ type, x, y, r: rad, node: n, flip: r() < 0.5, seed: (r() * 1e6) | 0 }, extra);
+        structures.push(s); return s;
+      }
+      return null;
+    }
+    // broken wall line across the front, with gaps where the roads come in and where it has been blown apart
+    function wallLine(n, front, R, half, keep) {
+      const step = 105 / R;
+      let run = 0;
+      for (let t = front - half; t <= front + half; t += step * (0.9 + r() * 0.25)) {
+        const x = n.x + Math.cos(t) * R, y = n.y + Math.sin(t) * R;
+        if (!roadClear(n, x, y, 40) || !free(x, y, 30)) { run = 0; continue; }
+        if (run >= 2) { run = 0; continue; }   // never more than two sections without a gap
+        run++;
+        if (r() > keep) { if (r() < 0.4) props.push({ type: 'trap', x, y, a: r() * 6, r: 22 }); continue; }
+        props.push({ type: r() < 0.22 ? 'sandbag' : 'wall', x, y, a: t + Math.PI / 2 + (r() - 0.5) * 0.25, r: 44 });
+      }
+    }
     const names = NAMES.slice().sort(() => r() - 0.5);
     let li = 0;
+    const maxD = Math.hypot(WW / 2, WH / 2);
     nodes.forEach((n, i) => {
       n.id = i;
-      if (n.gate >= 0) return;
-      n.letter = LETTERS[li]; n.name = names[li].toUpperCase(); li++;
-      n.buildings = [];
-      const linkAngles = n.adj.map(m => Math.atan2(m.y - n.y, m.x - n.x));
-      const types = ['bunker', 'tower', 'gen', 'depot', 'bunker'];
-      let tries = 0;
-      while (n.buildings.length < 4 && tries++ < 60) {
-        const a = r() * Math.PI * 2;
-        if (linkAngles.some(la => Math.abs(Math.atan2(Math.sin(a - la), Math.cos(a - la))) < 0.55)) continue; // keep the roads open
-        if (n.buildings.some(b => Math.abs(Math.atan2(Math.sin(a - b.a), Math.cos(a - b.a))) < 0.9)) continue;
-        const d = 175 + r() * 40, type = types[n.buildings.length];
-        n.buildings.push({ a, x: n.x + Math.cos(a) * d, y: n.y + Math.sin(a) * d, type, r: type === 'tower' ? 26 : type === 'gen' ? 36 : 44, seed: (r() * 1e6) | 0 });
+      n.front = frontOf(n);
+      const F = n.front;
+      if (n.gate >= 0) {
+        // warpgate compound: turrets and bunkers forward, production and power behind, a wall across the front
+        n.buildings = [];
+        place(n, 'turret', F + 0.75, 0.15, 300, 340); place(n, 'turret', F - 0.75, 0.15, 300, 340);
+        place(n, 'bunker', F + 0.3, 0.2, 400, 450); place(n, 'bunker', F - 0.3, 0.2, 400, 450);
+        place(n, 'bay', F + 1.9, 0.3, 330, 400); place(n, 'gen', F - 1.8, 0.3, 300, 360); place(n, 'gen', F - 2.4, 0.3, 330, 400);
+        place(n, 'depot', F + 2.6, 0.3, 320, 400); place(n, 'tower', F + 1.3, 0.3, 380, 430);
+        for (const s of structures) if (s.node === n) n.buildings.push(s);
+        wallLine(n, F, 540, 1.15, 0.85);
+        return;
       }
-      n.spawn = { x: n.x + Math.cos(n.buildings[0] ? n.buildings[0].a : 0) * 110, y: n.y + Math.sin(n.buildings[0] ? n.buildings[0].a : 0) * 110 };
+      n.letter = LETTERS[li]; n.name = names[li].toUpperCase(); li++;
+      // contested ground in the middle of the map is more likely to be in ruins
+      const ruinP = 0.1 + 0.3 * Math.max(0, 1 - Math.hypot(n.x - WW / 2, n.y - WH / 2) / (maxD * 0.6));
+      const plan = [['bunker', F + 0.55, 0.35, 245, 320], ['bunker', F - 0.55, 0.35, 245, 320], ['turret', F, 0.6, 230, 290],
+                    ['gen', F + Math.PI, 0.8, 215, 280], ['depot', F + Math.PI + (r() < 0.5 ? 0.9 : -0.9), 0.5, 230, 300],
+                    ['tower', F + (r() < 0.5 ? 1.7 : -1.7), 0.3, 205, 260]];
+      if (r() < 0.35) plan.splice(1, 1);           // not every base got its second bunker built
+      if (r() < 0.25) plan.splice(plan.findIndex(p => p[0] === 'turret'), 1);
+      for (const [type, a, s, d0, d1] of plan) {
+        const ruined = type !== 'tower' && r() < ruinP;
+        place(n, ruined ? 'ruin' : type, a, s, d0, d1, ruined ? { was: type } : {});
+      }
+      n.buildings = structures.filter(s => s.node === n);
+      wallLine(n, F, 345 + r() * 30, 0.9 + r() * 0.5, 0.7);
+      if (r() < 0.6) { const t = F + Math.PI + (r() - 0.5); props.push({ type: 'sandbag', x: n.x + Math.cos(t) * 190, y: n.y + Math.sin(t) * 190, a: t + Math.PI / 2, r: 44 }); }
+      // spawn behind the capture zone, away from the front
+      n.spawn = { x: n.x + Math.cos(F + Math.PI) * 110, y: n.y + Math.sin(F + Math.PI) * 110 };
     });
-    // rock formations away from roads, bases and gates
+    // ---------------- the land between bases: chokepoints, wrecks, tank traps ----------------
     const rockList = [];
-    let tries = 0;
-    while (rockList.length < 70 && tries++ < 3000) {
-      const x = 80 + r() * (WW - 160), y = 80 + r() * (WH - 160), rad = 30 + r() * r() * 110;
-      if (nodes.some(n => Math.hypot(n.x - x, n.y - y) < (n.gate >= 0 ? 480 : 330) + rad)) continue;
-      if (links.some(([i, j]) => segDist(x, y, nodes[i], nodes[j]) < 120 + rad)) continue;
-      if (rockList.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + rad + 40)) continue;
-      rockList.push([x, y, rad]);
+    const rockFree = (x, y, rad) => inside(x, y, 60) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 560 : 430) + rad) &&
+      links.every(([i, j]) => segDist(x, y, nodes[i], nodes[j]) > 95 + rad) && rockList.every(q => Math.hypot(q[0] - x, q[1] - y) > q[2] + rad + 30) &&
+      structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 30);
+    for (const [i, j] of links) {
+      const a = nodes[i], b = nodes[j], L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, px = -uy, py = ux;
+      // rock walls squeezing the road into a pass
+      if (r() < 0.6) {
+        const t = 0.35 + r() * 0.3, cx = a.x + (b.x - a.x) * t, cy = a.y + (b.y - a.y) * t;
+        for (const side of [-1, 1]) {
+          if (r() < 0.15) continue;
+          for (let k = 0; k < 2 + (r() * 2 | 0); k++) {
+            const rad = 55 + r() * 55, off = 150 + rad * 0.7 + r() * 50, along = (k - 1) * (rad * 1.3) + (r() - 0.5) * 40;
+            const x = cx + px * side * off + ux * along, y = cy + py * side * off + uy * along;
+            if (rockFree(x, y, rad)) rockList.push([x, y, rad]);
+          }
+        }
+      }
+      // no-man's land: burnt-out tanks beside the road, hedgehog tank traps
+      if (r() < 0.45) {
+        const t = 0.25 + r() * 0.5, side = r() < 0.5 ? -1 : 1, off = 110 + r() * 90;
+        const x = a.x + (b.x - a.x) * t + px * side * off, y = a.y + (b.y - a.y) * t + py * side * off;
+        if (rockFree(x, y, FOOT.wreck) && free(x, y, FOOT.wreck)) structures.push({ type: 'wreck', x, y, r: FOOT.wreck, node: null, flip: r() < 0.5 });
+      }
+      const traps = r() < 0.55 ? 2 + (r() * 4 | 0) : 0, tt = 0.3 + r() * 0.4, ts = r() < 0.5 ? -1 : 1;
+      for (let k = 0; k < traps; k++) {
+        const off = 95 + k * 38 + r() * 20, along = (r() - 0.5) * 90;
+        const x = a.x + (b.x - a.x) * tt + px * ts * off + ux * along, y = a.y + (b.y - a.y) * tt + py * ts * off + uy * along;
+        if (rockFree(x, y, 22) && free(x, y, 22)) props.push({ type: 'trap', x, y, a: r() * 6, r: 22 });
+      }
     }
-    return { nf, seed, WW, WH, PW, PH, nodes, links, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), rocks: makeRocks(rockList, seed), center: { x: WW / 2, y: WH / 2 } };
+    // scattered rock outcrops everywhere else
+    let tries = 0;
+    while (rockList.length < 85 && tries++ < 4000) {
+      const x = 80 + r() * (WW - 160), y = 80 + r() * (WH - 160), rad = 30 + r() * r() * 110;
+      if (rockFree(x, y, rad)) rockList.push([x, y, rad]);
+    }
+    return { nf, seed, WW, WH, PW, PH, nodes, links, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), structures, props,
+      rocks: makeRocks(rockList, seed), center: { x: WW / 2, y: WH / 2 } };
   }
 
   function makeRocks(list, seed) {
@@ -172,6 +260,15 @@
     const edge = (x0, y0, x1, y1, c0, c1) => { const e = g.createLinearGradient(x0, y0, x1, y1); e.addColorStop(0, c0); e.addColorStop(1, c1); return e; };
     g.fillStyle = edge(0, 0, 0, TOP + 40, 'rgba(5,6,10,1)', 'rgba(5,6,10,0)'); g.fillRect(0, 0, PW, TOP + 40);
     g.fillStyle = edge(0, PH - 70, 0, PH, 'rgba(5,6,10,0)', 'rgba(5,6,10,1)'); g.fillRect(0, PH - 70, PW, 70);
+    // scorched earth and rubble around ruins and burnt-out wrecks
+    for (const s of C.structures) {
+      if (s.type !== 'ruin' && s.type !== 'wreck') continue;
+      const x = SX(s.x), y = SY(s.y), rad = s.r * 1.6;
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, 'rgba(8,6,5,0.75)'); gr.addColorStop(0.6, 'rgba(16,13,11,0.45)'); gr.addColorStop(1, 'rgba(16,13,11,0)');
+      g.save(); g.translate(x, y); g.scale(1, TILT); g.translate(-x, -y); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, A.TAU); g.fill(); g.restore();
+      for (let i = 0; i < 40; i++) { const a = r() * A.TAU, d = r() * rad; g.fillStyle = ['#2a2622', '#4a4540', '#1a1614', '#5a5048'][i % 4]; g.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d * TILT, 1.5 + r() * 4, 1.5 + r() * 3); }
+    }
     // bases
     C.nodes.forEach(nd => {
       if (nd.gate >= 0) platform(g, SX(nd.x), SY(nd.y), 260, A.F[nd.gate].color, r, true);
