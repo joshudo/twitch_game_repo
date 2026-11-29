@@ -147,21 +147,25 @@ This is an original game built on patterns that have proven themselves in chat-d
 
 A darker, more serious mode in the style of classic sci-fi real-time strategy. Viewers **enlist in a faction** and fight as armored troopers on a battlefield with bases, capture points and void-crystal rock formations. Chat votes on its faction's orders, loads abilities, and pays for orbital strikes. Factions, units, art and names are all original.
 
-| Briefing | War | $10 capital barrage | Debrief |
+| Briefing (continent overview) | Auto camera on the biggest fight | Close-up | $10 capital barrage |
 |---|---|---|---|
-| ![](docs/voidfront-briefing.jpg) | ![](docs/voidfront-war.jpg) | ![](docs/voidfront-barrage.jpg) | ![](docs/voidfront-debrief.jpg) |
+| ![](docs/voidfront-briefing.jpg) | ![](docs/voidfront-war.jpg) | ![](docs/voidfront-closeup.jpg) | ![](docs/voidfront-barrage.jpg) |
 
 **Run it:** open `war.html` (or `war.html?demo=1` for fake chat), or pick **VOIDFRONT** in `setup.html` to build the OBS link. It uses the same channel, StreamElements token and chat bot settings as Blob Brawl.
 
 **Factions:** Helios Directorate (amber, armored human army), Cobalt Synod (cyan, synthetic machine legion), and with `&factions=3`, the Ashen Reavers (red raider clans). New recruits go to the side with fewer players, and AI troopers keep the sides even.
 
-**How a war works:** a 40 s briefing, where viewers enlist and their troopers line up in formation. Then up to 5 minutes of war. Holding capture points scores 1 point every 1.5 s and each kill scores 1. The first faction to 300 wins, or the leader when time runs out. Destroying an enemy **HQ** wins instantly. Viewers stay enlisted for the next war for 15 minutes after they last typed.
+**The continent:** every war is fought on a new, generated continent (about 2.5 screens wide). It has 12 to 15 named facilities, each with bunkers, comm towers, generators and depots, connected by roads into a **lattice**. Each faction starts at a warpgate. As in PlanetSide, a faction can only capture a facility **linked to one it already holds**, so fighting forms real front lines. Troopers respawn at the held facility closest to where they are needed. Each side also fields AI **tanks** and a **gunship**. A faction that is losing ground gets faster respawns and extra reinforcements, so wars swing back and forth.
+
+**The camera directs itself:** it tracks where the fighting is hottest (shots, kills, explosions, contested bases), holds on a fight for at least 6 seconds, cuts to big moments (orbital strikes, drop pods, walkers, gate attacks, captures), and zooms in or out with the size of the fight. A "BATTLE FOR …" banner names the location, and the minimap shows the whole continent, the lattice, the hot zones and the camera's view. The streamer can take over with the arrow keys and `+`/`-`, press `O` for the overview, and press `C` to return to auto. Add `&camera=overview` to the link to keep the whole continent in view.
+
+**How a war works:** a 40 s briefing, where viewers enlist and their troopers line up at their warpgate. Then up to 10 minutes of war. Each held facility scores 1 point every 4 s, each kill scores 1 and each vehicle kill scores 5. The first faction to 1000 wins, as does a faction holding 85% of the continent, or the leader when time runs out. Destroying an enemy **warpgate** wins instantly. AI-only test wars last about 6 to 7 minutes. Viewers stay enlisted for the next war for 15 minutes after they last typed. Add `&seed=123` to the link to always play the same continent.
 
 | Command | What it does |
 |---|---|
 | `!join`, `!join helios`, `!join cobalt`, `!join ashen` | Enlist, or pick or switch sides (switching only during the briefing). Any game command also enlists you. |
 | `!push` / `!hold` | Vote on your faction's order: attack open objectives, or defend what you hold. Votes count for 45 s. |
-| `!a` `!b` `!c` (`!d`) | Vote for a point to focus on. The faction panel shows the result. |
+| `!a` `!b` `!c` … | Vote for a facility to focus on, by the letter on its label. The faction panel shows the result. |
 | `!grenade` `!stim` `!shield` | Load an ability (up to 3 each). Your trooper uses it at the right moment: grenades when enemies bunch up, stims in a firefight, shields when hurt. |
 | `!heavy` `!medic` `!sniper` `!trooper` | Change class: rockets, a healing beam, a long-range rifle with a laser sight, or the balanced rifle. |
 | `!stats` `!top` `!score` `!war` | Bot replies: service record, leaderboard, live score, how to play. |
@@ -177,7 +181,7 @@ Plain chat from enlisted viewers shows up as **radio chatter** above their troop
 | $1 / 100 bits | **Drop pod** lands at the front. It brings you back instantly if you're down, or gives you an overshield, plus 2 AI escorts. |
 | $3 | **Orbital strike** on the biggest enemy cluster, with a targeting reticle and countdown |
 | $5 | **Assault walker** piloted by you: 1500 HP, cannon and minigun, lasts 70 s |
-| $10 | **Capital ship barrage**: a warship crosses the sky, 16 strikes hit the enemy side, and your faction gets +15 score |
+| $10 | **Capital ship barrage**: a warship crosses the sky, 16 strikes hit the biggest enemy concentration, and your faction gets +25 score |
 | Sub | Veteran rank: gold chevrons, more HP, faster respawn |
 
 Anything donated before a war starts is queued and deploys when the war begins.
@@ -186,7 +190,7 @@ Anything donated before a war starts is queued and deploys when the war begins.
 
 ![voidfront banner](brand/voidfront/banner-main-1200x480.png)
 
-**Test keys:** `J` enlist, `1`–`4` each support tier, `T` tip, `B` bits, `S` sub, `R` raid, `Enter` start, `Esc` reset.
+**Test keys:** `J` enlist, `1`–`4` each support tier, `T` tip, `B` bits, `S` sub, `R` raid, `Enter` start, `Esc` reset. **Camera:** arrows, `+` `-`, `O` overview, `C` auto.
 
 ---
 
@@ -224,10 +228,11 @@ war.html          VOIDFRONT (OBS browser source)
 war-brand.html    VOIDFRONT brand kit (exports to brand/voidfront/)
 war-scenes.html   VOIDFRONT animated OBS scenes
 js/war/config.js  defaults (URL-overridable)
-js/war/art.js     factions, troopers, walker, HQs, rocks, beacons, emblems, logo, HUD panels, icons
-js/war/world.js   map layouts (2 or 3 factions), oblique projection, pre-rendered ground
-js/war/sim.js     war simulation: AI, combat, capture points, votes, support, war flow, stats
-js/war/render.js  depth-sorted battlefield, lighting, labels, HUD, briefing/debrief screens
+js/war/art.js     factions, jointed troopers, tanks, gunships, walker, gates, facility buildings, rocks, emblems, logo, HUD, icons
+js/war/world.js   continent generator (facilities, lattice, rocks), oblique projection, pre-rendered terrain
+js/war/sim.js     war simulation: AI, vehicles, lattice capture, spawns, votes, support, heat map, war flow, stats
+js/war/camera.js  auto-director camera (follows the biggest fight) + manual controls
+js/war/render.js  camera-culled, depth-sorted battlefield, lighting, labels, minimap, HUD, briefing/debrief
 js/war/fx.js      particles, tracers, shock rings, orbital beams, shake
 js/war/sfx.js     synthesized weapons/explosions, ambient drone, spoken announcer
 js/war/bot.js     chat bot replies for the war

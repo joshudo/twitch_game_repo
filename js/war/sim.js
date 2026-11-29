@@ -1,39 +1,53 @@
-// VOIDFRONT simulation: factions, troopers with AI brains, capture points, HQs, chat orders and paid support.
+// VOIDFRONT simulation: a continent of linked facilities, troopers and vehicles with AI brains, chat orders and paid support.
 // Chat never steers a trooper directly (stream delay makes that feel bad). Viewers pick a side and a class,
 // vote on their faction's orders, and load abilities their trooper fires at the right moment.
+// Territory works like a lattice: a faction can only capture a facility linked to one it already holds.
 (function () {
   const cfg = BB.cfg, A = BB.wart, W = BB.world, fx = BB.wfx, F = A.F, TAU = Math.PI * 2;
-  const NF = cfg.factions, L = W.layout(NF);
+  const NF = cfg.factions;
   const sfx = new Proxy({}, { get: (_, k) => (...a) => BB.wsfx && BB.wsfx[k] && BB.wsfx[k](...a) });
   const now = () => performance.now() / 1000;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const R = (a, b) => a + Math.random() * (b - a);
+  const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   const CLS = {
-    trooper: { hp: 100, speed: 74, range: 250, sight: 340, dmg: 9, burst: 3, gap: 0.09, cd: 0.8, acc: 0.72, r: 11 },
-    heavy:   { hp: 190, speed: 52, range: 240, sight: 330, dmg: 34, splash: 62, cd: 1.6, acc: 0.8, r: 14, rocket: 1 },
-    medic:   { hp: 90,  speed: 82, range: 190, sight: 300, dmg: 5, burst: 2, gap: 0.12, cd: 0.7, acc: 0.65, r: 11, heal: 24 },
-    sniper:  { hp: 75,  speed: 64, range: 470, sight: 540, dmg: 78, cd: 2.8, acc: 0.88, r: 10, aim: 0.7 },
-    walker:  { hp: 1500, speed: 40, range: 330, sight: 420, dmg: 46, splash: 78, cd: 1.15, acc: 0.85, r: 28, rocket: 1, mg: { dmg: 7, cd: 0.11, range: 260 } },
+    trooper: { hp: 100, speed: 78, range: 250, sight: 340, dmg: 9, burst: 3, gap: 0.09, cd: 0.8, acc: 0.72, r: 11 },
+    heavy:   { hp: 190, speed: 56, range: 250, sight: 340, dmg: 34, splash: 62, cd: 1.6, acc: 0.8, r: 14, rocket: 1, antiVeh: 2 },
+    medic:   { hp: 90,  speed: 86, range: 190, sight: 300, dmg: 5, burst: 2, gap: 0.12, cd: 0.7, acc: 0.65, r: 11, heal: 24 },
+    sniper:  { hp: 75,  speed: 68, range: 470, sight: 540, dmg: 78, cd: 2.8, acc: 0.88, r: 10, aim: 0.7 },
+    walker:  { hp: 1500, speed: 42, range: 330, sight: 420, dmg: 46, splash: 78, cd: 1.15, acc: 0.85, r: 28, rocket: 1, mg: { dmg: 7, cd: 0.11, range: 260 } },
+    tank:    { hp: 900, speed: 72, range: 380, sight: 460, dmg: 62, splash: 70, cd: 2.2, acc: 0.85, r: 30, rocket: 1, mg: { dmg: 6, cd: 0.14, range: 240 } },
+    air:     { hp: 650, speed: 160, range: 360, sight: 480, dmg: 36, splash: 60, cd: 1.3, acc: 0.85, r: 34, rocket: 1, mg: { dmg: 6, cd: 0.1, range: 300 } },
   };
-  const CLASS_ALIAS = { trooper: 'trooper', rifle: 'trooper', rifleman: 'trooper', soldier: 'trooper', heavy: 'heavy', rocket: 'heavy', rockets: 'heavy', tank: 'heavy', medic: 'medic', heal: 'medic', healer: 'medic', doc: 'medic', sniper: 'sniper', snipe: 'sniper', marksman: 'sniper' };
+  const VEH = { tank: 1, air: 1, walker: 1 };
+  const CLASS_ALIAS = { trooper: 'trooper', rifle: 'trooper', rifleman: 'trooper', soldier: 'trooper', heavy: 'heavy', rocket: 'heavy', rockets: 'heavy', medic: 'medic', heal: 'medic', healer: 'medic', doc: 'medic', sniper: 'sniper', snipe: 'sniper', marksman: 'sniper' };
   const ORDER_ALIAS = { push: 'push', attack: 'push', advance: 'push', charge: 'push', assault: 'push', hold: 'hold', defend: 'hold', def: 'hold', fortify: 'hold', dig: 'hold' };
   const ABIL_ALIAS = { grenade: 'grenade', nade: 'grenade', frag: 'grenade', g: 'grenade', stim: 'stim', adrenaline: 'stim', rage: 'stim', shield: 'shield', sh: 'shield', barrier: 'shield', bubble: 'shield' };
   const WEAPON_COL = ['#ffc46a', '#5fe8ff', '#ff7a5a'];
-  const HQ_HP = 6000, HQ_R = 120, POINT_R = 115, CAP_RATE = 0.17, SCORE_TICK = 1.5, RESPAWN = 5, VOTE_WINDOW = 45;
+  const HQ_HP = 12000, HQ_R = 130, POINT_R = 150, CAP_RATE = 0.12, SCORE_TICK = 4, RESPAWN = 6, VOTE_WINDOW = 45;
+  const CELL = 300, HCOLS = Math.ceil(W.WW / CELL), HROWS = Math.ceil(W.WH / CELL);
 
   // ---------------- state ----------------
   const G = BB.war = {
-    state: 'briefing', timer: cfg.briefing, warNo: 1, t: 0, nf: NF, layout: L, CLS, POINT_R, HQ_R,
-    rocks: W.makeRocks(L.rocks, 11),
-    units: [], pods: [], strikes: [], shells: [], barrages: [], queue: [],
-    side: [], points: [], roster: new Map(), stats: loadStats(),
+    state: 'briefing', timer: cfg.briefing, warNo: 1, t: 0, nf: NF, CLS, POINT_R, HQ_R, CELL, HCOLS, HROWS,
+    cont: null, nodes: [], points: [], rocks: [], obstacles: [],
+    units: [], corpses: [], pods: [], strikes: [], shells: [], barrages: [], queue: [],
+    side: [], roster: new Map(), stats: loadStats(), heat: new Float32Array(HCOLS * HROWS), focus: null,
     feed: [], comms: [], callouts: [], banners: [], result: null, onReset: null,
   };
-  for (let f = 0; f < NF; f++) G.side.push({ f, orderT: -99, score: 0, order: 'push', focus: -1, votes: new Map(), fvotes: new Map(), tally: { push: 0, hold: 0 }, ftally: [], kills: 0,
-    hq: { f, x: L.hqs[f].x, y: L.hqs[f].y, hp: HQ_HP, max: HQ_HP, turret: [Math.PI, 0], tcd: [0, 0], tflash: [0, 0], flash: 0, threatT: 0, alarmT: -99, alive: true } });
-  L.points.forEach((p, i) => G.points.push({ i, x: p.x, y: p.y, letter: W.LETTERS[i], owner: -1, capF: -1, prog: 0, contested: false, counts: [] }));
+  for (let f = 0; f < NF; f++) G.side.push({ f, orderT: -99, score: 0, order: 'push', focus: -1, votes: new Map(), fvotes: new Map(), tally: { push: 0, hold: 0 }, ftally: [], kills: 0, vehT: { tank: 5 + f, air: 20 + f * 3 },
+    hq: { f, x: 0, y: 0, hp: HQ_HP, max: HQ_HP, turret: [Math.PI, 0], tcd: [0, 0], tflash: [0, 0], flash: 0, threatT: 0, alarmT: -99, alive: true } });
+
+  // heat map of where the fighting is (drives the camera director)
+  const hot = G.hot = (x, y, a) => {
+    const c = clamp(Math.floor(x / CELL), 0, HCOLS - 1), r = clamp(Math.floor(y / CELL), 0, HROWS - 1);
+    G.heat[r * HCOLS + c] += a;
+  };
+  G.focusOn = (x, y, prio, dur, label) => {
+    if (!G.focus || G.focus.until < G.t || prio >= G.focus.prio) G.focus = { x, y, prio, until: G.t + dur, label: label || '' };
+  };
 
   // ---------------- stats (persist across streams) ----------------
   function loadStats() { try { return JSON.parse(localStorage.getItem('voidfront.stats.v1')) || {}; } catch (e) { return {}; } }
@@ -41,17 +55,42 @@
   function stat(r) { return G.stats[r.user] || (G.stats[r.user] = { name: r.name, wars: 0, wins: 0, kills: 0, deaths: 0, caps: 0, given: 0 }); }
   G.topStats = (key, n) => Object.values(G.stats).filter(s => s[key] > 0).sort((a, b) => b[key] - a[key] || b.kills - a.kills).slice(0, n);
 
+  // ---------------- continent ----------------
+  function buildContinent(seed) {
+    const C = G.cont = W.continent(NF, seed);
+    G.nodes = C.nodes; G.points = C.facilities; G.rocks = C.rocks;
+    G.points.forEach((p, i) => Object.assign(p, { i, owner: -1, capF: -1, prog: 0, contested: false, locked: false, counts: [] }));
+    C.gates.forEach((gt, f) => { gt.owner = f; Object.assign(G.side[f].hq, { x: gt.x, y: gt.y }); });
+    // starting territory: the facilities linked to each warpgate
+    for (const p of G.points) {
+      const gs = p.adj.filter(n => n.gate >= 0);
+      if (gs.length === 1) { p.owner = p.capF = gs[0].gate; p.prog = 1; }
+    }
+    G.obstacles = G.rocks.map(r => ({ x: r.x, y: r.y, r: r.r }));
+    for (const p of G.points) for (const b of p.buildings) G.obstacles.push({ x: b.x, y: b.y, r: b.r });
+    for (const s of G.side) G.obstacles.push({ x: s.hq.x, y: s.hq.y, r: HQ_R });
+  }
+  const pointName = p => p.name;
+  const canCapture = (p, f) => p.adj.some(n => n.owner === f);
+  // 0 when a faction holds its fair share of the continent, up to 1 when it is being crushed
+  function underdog(f) {
+    if (!G.points.length || G.state !== 'war') return 0;
+    const own = G.points.filter(p => p.owner === f).length, fair = G.points.length / NF;
+    return clamp((fair - own) / fair, 0, 1);
+  }
+  const fronts = f => G.points.filter(p => p.owner !== f && canCapture(p, f));
+
   // ---------------- units ----------------
   let uid = 1, csn = 10;
   function makeUnit(f, cls, owner, kind = 'inf') {
     const c = CLS[cls];
     const u = { id: uid++, f, cls, kind, owner, name: owner ? owner.name : `${F[f].cs}-${(csn++ % 89) + 10}`,
-      x: L.hqs[f].x, y: L.hqs[f].y, vx: 0, vy: 0, hp: c.hp, maxHp: c.hp, r: c.r, alive: false, inPod: false,
-      respawnT: 0, deadT: 0, aim: L.hqs[f].x < 960 ? 0 : Math.PI, walk: Math.random() * 6, moving: false,
+      x: G.side[f].hq.x, y: G.side[f].hq.y, z: kind === 'air' ? 150 : 0, vx: 0, vy: 0, hp: c.hp, maxHp: c.hp, r: c.r, alive: false, inPod: false,
+      respawnT: 0, deadT: 0, aim: 0, waim: 0, heading: 0, walk: Math.random() * 6, moving: false, dist: 0,
       cd: Math.random(), burst: 0, burstT: 0, mgcd: 0, gcd: 0, target: null, hqTarget: null, healTarget: null, goal: null,
       thinkT: Math.random() * 0.3, flash: 0, muzzle: 0, stimT: 0, shieldHp: 0, shieldT: 0, aimT: 0, life: 0,
-      hash: Math.random(), side: Math.random() < 0.5 ? -1 : 1, streak: 0, radio: null, ack: null, stepT: 0 };
-    if (owner && owner.vet) { u.maxHp = Math.round(u.maxHp * (1 + 0.1 * owner.vet)); u.hp = u.maxHp; }
+      hash: Math.random(), side: Math.random() < 0.5 ? -1 : 1, streak: 0, radio: null, ack: null, stepT: 0, stuckT: 0, lastD: 1e9, detourT: 0 };
+    if (owner && owner.vet && kind === 'inf') { u.maxHp = Math.round(u.maxHp * (1 + 0.1 * owner.vet)); u.hp = u.maxHp; }
     if (kind === 'escort') u.life = 150;
     if (kind === 'walker') u.life = 70;
     G.units.push(u);
@@ -61,25 +100,37 @@
     const c = CLS[cls], ratio = u.hp / u.maxHp;
     u.cls = cls; u.r = c.r; u.maxHp = Math.round(c.hp * (u.owner && u.owner.vet ? 1 + 0.1 * u.owner.vet : 1)); u.hp = Math.max(1, u.maxHp * ratio);
   }
-  // spawn ring in front of the HQ, facing the middle of the map
-  function hqSpot(f, spread = 1) {
-    const h = L.hqs[f], a0 = Math.atan2(820 - h.y, 960 - h.x), a = a0 + R(-1.1, 1.1) * spread, d = R(150, 230);
-    return { x: clamp(h.x + Math.cos(a) * d, 30, W.WW - 30), y: clamp(h.y + Math.sin(a) * d, 30, W.WH - 30) };
+  // the owned spawn point closest to where the unit wants to fight (never one with enemies inside)
+  function spawnNode(u, goal) {
+    let best = G.cont.gates[u.f], bd = goal ? dist(best, goal) : 0;
+    if (goal && !VEH[u.kind]) for (const p of G.points) {
+      if (p.owner !== u.f) continue;
+      const enemies = p.counts.reduce((a, n, f) => a + (f !== u.f ? n : 0), 0);
+      if (enemies > 0) continue;
+      const d = dist(p, goal);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
   }
   function spawn(u, warp = true) {
-    const p = hqSpot(u.f);
-    u.x = p.x; u.y = p.y; u.vx = u.vy = 0; u.alive = true; u.hp = u.maxHp; u.deadT = 0; u.target = null; u.stimT = 0; u.shieldHp = 0; u.streak = 0;
-    u.aim = Math.atan2((820 - u.y) * W.TILT, 960 - u.x);
+    const goal = pickGoal(u);
+    const n = spawnNode(u, goal);
+    let x, y;
+    if (n.gate >= 0) { const a = Math.atan2(G.cont.center.y - n.y, G.cont.center.x - n.x) + R(-1, 1), d = R(190, 260); x = n.x + Math.cos(a) * d; y = n.y + Math.sin(a) * d; }
+    else { x = n.spawn.x + R(-30, 30); y = n.spawn.y + R(-24, 24); }
+    u.x = clamp(x, 40, W.WW - 40); u.y = clamp(y, 40, W.WH - 40); u.vx = u.vy = 0; u.alive = true; u.hp = u.maxHp; u.deadT = 0;
+    u.target = null; u.stimT = 0; u.shieldHp = 0; u.streak = 0; u.goal = goal; u.stuckT = 0; u.lastD = 1e9;
+    u.heading = Math.atan2(goal.y - u.y, goal.x - u.x); u.aim = Math.atan2((goal.y - u.y) * W.TILT, goal.x - u.x);
     if (warp) { fx.warp(u.x, u.y, F[u.f].color); sfx.warp(); }
   }
-  // briefing formation: neat rows in front of each HQ
+  // briefing formation: neat rows in front of each warpgate
   function formUp() {
     for (let f = 0; f < NF; f++) {
       const list = G.units.filter(u => u.f === f && u.kind === 'inf');
-      const h = L.hqs[f], a0 = Math.atan2(820 - h.y, 960 - h.x), cos = Math.cos(a0), sin = Math.sin(a0);
+      const h = G.side[f].hq, a0 = Math.atan2(G.cont.center.y - h.y, G.cont.center.x - h.x), cos = Math.cos(a0), sin = Math.sin(a0);
       list.sort((a, b) => (b.owner ? 1 : 0) - (a.owner ? 1 : 0));
       list.forEach((u, i) => {
-        const row = Math.floor(i / 8), col = i % 8 - 3.5, fwd = 170 + row * 34, side = col * 30;
+        const row = Math.floor(i / 10), col = i % 10 - 4.5, fwd = 220 + row * 36, side = col * 32;
         u.x = clamp(h.x + cos * fwd - sin * side, 30, W.WW - 30); u.y = clamp(h.y + sin * fwd + cos * side, 30, W.WH - 30);
         u.alive = true; u.hp = u.maxHp; u.vx = u.vy = 0; u.moving = false; u.aim = Math.atan2(sin * W.TILT, cos); u.target = null;
       });
@@ -96,7 +147,7 @@
   }
   function smallest() {
     let best = 0, bn = 1e9;
-    for (let f = 0; f < NF; f++) { const n = humans(f) + G.side[f].score / 1000; if (n < bn || (n === bn && Math.random() < 0.5)) { bn = n; best = f; } }
+    for (let f = 0; f < NF; f++) { const n = humans(f) + G.side[f].score / 10000; if (n < bn || (n === bn && Math.random() < 0.5)) { bn = n; best = f; } }
     return best;
   }
   function rebalance() {
@@ -106,13 +157,14 @@
     for (let f = 0; f < NF; f++) {
       const bots = G.units.filter(u => u.f === f && !u.owner && u.kind === 'inf');
       let total = humans(f) + bots.length;
-      while (total < top) {
-        const u = makeUnit(f, ['trooper', 'trooper', 'trooper', 'heavy', 'medic', 'sniper'][(Math.random() * 6) | 0], null);
-        if (G.state === 'war') spawn(u, true); else { const p = hqSpot(f); u.x = p.x; u.y = p.y; u.alive = true; }
+      const want = Math.round(top * (1 + underdog(f) * 0.6));
+      while (total < want) {
+        const u = makeUnit(f, ['trooper', 'trooper', 'trooper', 'heavy', 'medic', 'sniper', 'heavy'][(Math.random() * 7) | 0], null);
+        if (G.state === 'war') spawn(u, true); else u.alive = true;
         total++;
       }
       bots.sort((a, b) => (a.alive ? 1 : 0) - (b.alive ? 1 : 0));
-      while (total > top && bots.length) { const b = bots.shift(); G.units.splice(G.units.indexOf(b), 1); total--; }
+      while (total > want && bots.length) { const b = bots.shift(); G.units.splice(G.units.indexOf(b), 1); total--; }
     }
   }
   function enlist(info, want = -1) {
@@ -121,7 +173,8 @@
       r.lastSeen = now();
       if (want >= 0 && want !== r.f && G.state !== 'war') {
         r.f = want; if (r.unit) { r.unit.f = want; if (G.state === 'briefing') formUp(); }
-        rebalance(); BB.events.emit('w:join', { name: r.name, f: want, switched: true });
+        rebalance(); if (G.state === 'briefing') formUp();
+        BB.events.emit('w:join', { name: r.name, f: want, switched: true });
         ack(r, 'join');
       }
       return r;
@@ -132,7 +185,7 @@
       charges: { grenade: 1, stim: 0, shield: 0 }, cmdT: 0, lastSeen: now(), unit: null, war: { kills: 0, deaths: 0, caps: 0, given: 0 } };
     G.roster.set(info.user, r);
     const u = r.unit = makeUnit(f, 'trooper', r);
-    if (G.state === 'war') spawn(u, true); else { u.alive = true; formUp(); }
+    if (G.state === 'war') spawn(u, true); else u.alive = true;
     rebalance();
     if (G.state === 'briefing') formUp();
     sfx.enlist();
@@ -150,7 +203,6 @@
     if (r) r.lastSeen = now();
     const bang = text.search(/(^|\s)!/);
     if (bang < 0) {
-      // plain chat becomes radio chatter over the viewer's trooper
       if (cfg.comms && r && r.unit && r.unit.alive && !/^https?:/i.test(text)) r.unit.radio = { text: radioClean(text), t: 4.5 };
       G.comms.push({ name: m.display, f: r ? r.f : -1, text: radioClean(text), t: G.t }); if (G.comms.length > 6) G.comms.shift();
       return;
@@ -158,7 +210,8 @@
     const words = text.slice(text.indexOf('!', bang) + 1).trim().split(/\s+/);
     const cmd = (words[0] || '').toLowerCase(), arg = (words[1] || '').toLowerCase().replace(/^@/, '');
     if ((cmd === 'vf' || cmd === 'voidfront') && m.mod) return modCommand(arg);
-    const isPoint = /^[a-d]$/.test(cmd) && W.LETTERS.indexOf(cmd.toUpperCase()) < G.points.length;
+    const letterIdx = l => G.points.findIndex(p => p.letter === l.toUpperCase());
+    const isPoint = /^[a-t]$/.test(cmd) && letterIdx(cmd) >= 0;
     const isClass = CLASS_ALIAS[cmd] || (cmd === 'class' && CLASS_ALIAS[arg]);
     const game = cmd === 'join' || cmd === 'enlist' || cmd === 'play' || ORDER_ALIAS[cmd] || ABIL_ALIAS[cmd] || isPoint || isClass || cmd === 'focus' || cmd === 'go';
     if (!game) return;
@@ -167,16 +220,16 @@
     if (!r) return;
     const t = now();
     if (ORDER_ALIAS[cmd]) { G.side[r.f].votes.set(r.user, { o: ORDER_ALIAS[cmd], t }); ack(r, ORDER_ALIAS[cmd]); return; }
-    if (isPoint || ((cmd === 'focus' || cmd === 'go') && /^[a-d]$/.test(arg))) {
-      const pi = W.LETTERS.indexOf((isPoint ? cmd : arg).toUpperCase());
-      if (pi >= 0 && pi < G.points.length) { G.side[r.f].fvotes.set(r.user, { p: pi, t }); ack(r, 'focus'); }
+    if (isPoint || ((cmd === 'focus' || cmd === 'go') && /^[a-t]$/.test(arg))) {
+      const pi = letterIdx(isPoint ? cmd : arg);
+      if (pi >= 0) { G.side[r.f].fvotes.set(r.user, { p: pi, t }); ack(r, 'focus'); }
       return;
     }
     if (isClass) {
       const cls = CLASS_ALIAS[cmd] || CLASS_ALIAS[arg];
       r.cls = cls;
       const u = r.unit;
-      if (u && (!u.alive || G.state !== 'war' || dist(u, L.hqs[u.f]) < 300)) setClass(u, cls), r.nextCls = null;
+      if (u && (!u.alive || G.state !== 'war')) setClass(u, cls), r.nextCls = null;
       else r.nextCls = cls;
       ack(r, cls); return;
     }
@@ -187,7 +240,6 @@
       if (r.charges[k] < 3) { r.charges[k]++; ack(r, k); sfx.click(); }
     }
   };
-
   function modCommand(arg) {
     if (arg === 'start' && G.state === 'briefing') startWar();
     else if (arg === 'end' && G.state === 'war') endWar(leader(), 'ceasefire');
@@ -205,6 +257,7 @@
   // ---------------- combat ----------------
   function damage(t, amt, src, weapon) {
     if (!t.alive || t.inPod) return;
+    if (VEH[t.kind] && src && src.cls === 'heavy') amt *= CLS.heavy.antiVeh;
     if (t.shieldHp > 0) { const a = Math.min(t.shieldHp, amt); t.shieldHp -= a; amt -= a; if (t.shieldHp <= 0) fx.sparks(t.x, t.y, 16, 8, F[t.f].light, 160); }
     if (amt <= 0) return;
     t.hp -= amt; t.flash = 1;
@@ -216,121 +269,131 @@
   }
   function kill(t, src, weapon) {
     t.alive = false; t.deadT = 0; t.hp = 0; t.stimT = 0; t.shieldHp = 0; t.radio = null;
-    t.respawnT = t.owner ? (t.owner.vet ? RESPAWN - 1 : RESPAWN) : RESPAWN + 1.5;
-    if (t.kind === 'walker') { fx.explode(t.x, t.y, 2.4, '#ff8a2a'); sfx.boom(2); G.announce('WALKER DESTROYED', t.name, F[t.f].color); }
-    else { fx.sparks(t.x, t.y, 14, 6, '#ffd27a', 140); fx.smoke(t.x, t.y, 8, 2, 8, 0.4); if (fx.ground) W.scorch(fx.ground, t.x, t.y, 10, 0.35); }
+    t.respawnT = (t.owner ? (t.owner.vet ? RESPAWN - 1.5 : RESPAWN) : RESPAWN + 2) * (1 - underdog(t.f) * 0.5);
+    hot(t.x, t.y, VEH[t.kind] ? 12 : 2);
+    if (VEH[t.kind]) {
+      const big = t.kind === 'walker' ? 2.4 : 2;
+      fx.explode(t.x, t.y, big, '#ff8a2a'); if (t.kind === 'air') fx.explode(t.x, t.y, 1.2, '#ff8a2a');
+      sfx.boom(2);
+      if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color);
+      if (fx.ground) W.scorch(fx.ground, t.x, t.y, 60, 0.8);
+      G.focusOn(t.x, t.y, 2, 3);
+    } else {
+      G.corpses.push({ x: t.x, y: t.y, f: t.f, cls: t.cls, aim: t.aim, t: G.t }); if (G.corpses.length > 160) G.corpses.shift();
+      fx.sparks(t.x, t.y, 14, 6, '#ffd27a', 140); fx.smoke(t.x, t.y, 8, 2, 8, 0.4); if (fx.ground) W.scorch(fx.ground, t.x, t.y, 10, 0.35); }
     const sf = src ? src.f : -1;
-    if (sf >= 0 && sf !== t.f && G.state === 'war') { G.side[sf].score += 1; G.side[sf].kills++; }
+    if (sf >= 0 && sf !== t.f && G.state === 'war') { G.side[sf].score += VEH[t.kind] ? 5 : 1; G.side[sf].kills++; }
     const killer = src && (src.owner ? src.owner.name : src.name);
     if (src && src.owner) {
       src.owner.war.kills++; stat(src.owner).kills++;
       if (src.kind !== undefined) {
         src.streak = (src.streak || 0) + 1;
-        if ([3, 5, 8, 12, 20].includes(src.streak)) G.announce(`${src.streak} KILL STREAK`, src.owner.name, F[src.f].color, { dur: 2 });
+        if ([3, 5, 8, 12, 20].includes(src.streak)) { G.announce(`${src.streak} KILL STREAK`, src.owner.name, F[src.f].color, { dur: 2 }); G.focusOn(src.x, src.y, 1, 4); }
       }
     }
     if (t.owner) { t.owner.war.deaths++; stat(t.owner).deaths++; t.streak = 0; }
     if (t.owner || (src && src.owner) || t.kind !== 'inf') {
-      G.feed.push({ k: killer || '???', kf: sf, v: t.owner ? t.owner.name : t.name, vf: t.f, w: weapon || 'trooper', t: G.t });
+      G.feed.push({ k: killer || '???', kf: sf, v: t.owner && t.kind === 'inf' ? t.owner.name : t.name, vf: t.f, w: weapon || 'trooper', t: G.t });
       if (G.feed.length > 7) G.feed.shift();
     }
     BB.events.emit('w:kill', { killer, kf: sf, victim: t.name, vf: t.f, human: !!t.owner });
   }
   function hurtHQ(h, amt, src) {
     if (!h.alive || G.state !== 'war') return;
-    h.hp -= amt; h.flash = 1; h.threatT = 4;
+    h.hp -= amt; h.flash = 1; h.threatT = 4; hot(h.x, h.y, 1);
     if (G.t - h.alarmT > 25 && h.hp < h.max * 0.97) {
-      h.alarmT = G.t; G.announce(`${F[h.f].short} HQ UNDER ATTACK`, '', F[h.f].color, { speak: `${F[h.f].short} headquarters under attack` }); sfx.alarm();
+      h.alarmT = G.t; G.announce(`${F[h.f].short} WARPGATE UNDER ATTACK`, '', F[h.f].color, { speak: `${F[h.f].short} warpgate under attack` }); sfx.alarm();
+      G.focusOn(h.x, h.y, 3, 6, `${F[h.f].short} WARPGATE`);
       BB.events.emit('w:hq', { f: h.f, hp: h.hp / h.max });
     }
     if (h.hp <= 0) {
       h.hp = 0; h.alive = false;
-      for (let i = 0; i < 9; i++) setTimeout(() => { fx.explode(h.x + R(-110, 110), h.y + R(-60, 60), R(1.2, 2.4), '#ff8a2a'); sfx.boom(2); }, i * 180);
-      fx.flash(0.8, '#ffe0b0'); fx.shake(1);
+      for (let i = 0; i < 9; i++) setTimeout(() => { fx.explode(h.x + R(-120, 120), h.y + R(-70, 70), R(1.2, 2.4), '#ff8a2a'); sfx.boom(2); }, i * 180);
+      fx.flash(0.8, '#ffe0b0'); fx.shake(1); G.focusOn(h.x, h.y, 9, 10);
       endWar(src ? src.f : leader(), 'hq', h.f);
     }
   }
-  function splash(x, y, rad, dmg, src, weapon, hqMult = 1) {
+  function splash(x, y, rad, dmg, src, weapon, hqMult = 1, air = false) {
     for (const o of G.units) {
-      if (!o.alive || o.f === src.f) continue;
+      if (!o.alive || o.f === src.f || (o.kind === 'air') !== air) continue;
       const d = Math.hypot(o.x - x, o.y - y);
       if (d < rad + o.r) damage(o, dmg * (1 - 0.6 * d / (rad + o.r)), src, weapon);
     }
-    for (const s of G.side) if (s.f !== src.f && Math.hypot(s.hq.x - x, s.hq.y - y) < rad + HQ_R) hurtHQ(s.hq, dmg * hqMult, src);
+    if (!air) for (const s of G.side) if (s.f !== src.f && Math.hypot(s.hq.x - x, s.hq.y - y) < rad + HQ_R) hurtHQ(s.hq, dmg * hqMult, src);
   }
   function weaponFx(f, x, y, size) { if (F[f].key === 'cobalt') fx.zap(x, y, size, F[f].color); else fx.explode(x, y, size, f === 2 ? '#ff5a2a' : '#ff9a3a'); }
+  const gunZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 54 : u.kind === 'tank' ? 30 : 16 * (u.cls === 'heavy' ? 1.2 : 1);
+  const bodyZ = u => u.kind === 'air' ? u.z : u.kind === 'walker' ? 40 : u.kind === 'tank' ? 20 : 15;
 
-  // hitscan shot with a visible tracer
   function shoot(u, tx, ty, target, dmg, acc, weapon, w = 2) {
     const c = CLS[u.cls], d = Math.hypot(tx - u.x, ty - u.y);
-    const p = acc * (1 - 0.35 * d / c.range) * (target && target.moving ? 0.88 : 1) * (target && target.kind === 'walker' ? 1.4 : 1);
+    const p = acc * (1 - 0.35 * d / c.range) * (target && target.moving ? 0.88 : 1) * (target && VEH[target.kind] ? 1.4 : 1);
     const hit = Math.random() < p;
-    const ex = hit ? tx : tx + R(-26, 26), ey = hit ? ty : ty + R(-26, 26);
-    const gunZ = u.kind === 'walker' ? 54 : 16 * (u.cls === 'heavy' ? 1.2 : 1);
-    fx.tracer(u.x + Math.cos(u.waim || 0) * 14, u.y + Math.sin(u.waim || 0) * 14, gunZ, ex, ey, target && target.kind === 'walker' ? 40 : target ? 15 : 30, WEAPON_COL[u.f], w, weapon === 'sniper' ? 0.22 : 0.09);
+    const ex = hit ? tx : tx + R(-26, 26), ey = hit ? ty : ty + R(-26, 26), ez = target ? bodyZ(target) : 30;
+    fx.tracer(u.x + Math.cos(u.waim || 0) * 14, u.y + Math.sin(u.waim || 0) * 14, gunZ(u), ex, ey, ez, WEAPON_COL[u.f], w, weapon === 'sniper' ? 0.22 : 0.09);
     u.muzzle = 1;
+    hot(u.x, u.y, 0.15);
     if (hit) {
-      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.sparks(ex, ey, 14, 2, WEAPON_COL[u.f], 120); }
+      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.sparks(ex, ey, ez, 2, WEAPON_COL[u.f], 120); }
     } else if (Math.random() < 0.3) fx.part('smoke', ex, ey, 0, { vz: 20, life: 0.5, size: 4, col: 0.6 });
     return hit;
   }
-  function launch(u, tx, ty, kind, dmg, rad) {
-    const d = Math.hypot(tx - u.x, ty - u.y);
-    const arc = kind === 'grenade';
-    G.shells.push({ x: u.x, y: u.y, z: u.kind === 'walker' ? 54 : 18, sx: u.x, sy: u.y, tx: tx + R(-12, 12), ty: ty + R(-12, 12), t: 0, T: arc ? 0.85 : Math.max(0.15, d / (u.kind === 'walker' ? 700 : 520)), arc, kind, f: u.f, src: u, dmg, rad });
+  function launch(u, tx, ty, kind, dmg, rad, air = false) {
+    const d = Math.hypot(tx - u.x, ty - u.y), arc = kind === 'grenade';
+    const speed = u.kind === 'tank' ? 900 : u.kind === 'walker' ? 700 : u.kind === 'air' ? 650 : 520;
+    G.shells.push({ x: u.x, y: u.y, z: gunZ(u), z0: gunZ(u), z1: air ? 150 : 0, sx: u.x, sy: u.y, tx: tx + R(-12, 12), ty: ty + R(-12, 12), t: 0, T: arc ? 0.85 : Math.max(0.12, d / speed), arc, kind, f: u.f, src: u, dmg, rad, air });
     u.muzzle = 1;
-    kind === 'grenade' ? sfx.toss() : sfx.rocket();
+    if (u.kind === 'tank') { sfx.boom(0.5); fx.shake(0.04); } else kind === 'grenade' ? sfx.toss() : sfx.rocket();
   }
 
   // ---------------- AI ----------------
   function enemyHQs(f) { return G.side.filter(s => s.f !== f && s.hq.alive).map(s => s.hq); }
   function pickGoal(u) {
-    const s = G.side[u.f], h = s.hq;
-    if (h.threatT > 0 && (s.order === 'hold' || u.hash < 0.25)) return { x: h.x + Math.cos(u.hash * TAU) * 160, y: h.y + Math.sin(u.hash * TAU) * 120 };
-    let pi = s.focus;
-    if (pi < 0 && s.order === 'hold') {
-      const owned = G.points.filter(p => p.owner === u.f);
-      if (owned.length) {
-        const hot = owned.filter(p => p.contested || (p.capF !== u.f && p.prog < 1));
-        pi = (hot.length && u.hash < 0.7 ? hot[0] : owned[Math.floor(u.hash * owned.length)]).i;
-      }
+    const s = G.side[u.f], h = s.hq, k = u.hash;
+    if (h.threatT > 0 && (s.order === 'hold' || k < 0.25) && u.kind !== 'air') return { x: h.x + Math.cos(k * TAU) * 220, y: h.y + Math.sin(k * TAU) * 170 };
+    const at = p => { const a = k * TAU + G.t * 0.05, kk = 0.2 + 0.45 * ((k * 7) % 1); return { x: p.x + Math.cos(a) * POINT_R * kk, y: p.y + Math.sin(a) * POINT_R * kk, p }; };
+    if (s.focus >= 0 && (u.owner || k < 0.75)) return at(G.points[s.focus]);
+    const threatened = G.points.filter(p => p.owner === u.f && (p.contested || (p.capF !== u.f && p.prog < 1) || p.counts.some((n, f) => f !== u.f && n > 0)));
+    if (s.order === 'hold') {
+      if (threatened.length) return at(threatened[Math.floor(k * threatened.length)]);
+      const line = G.points.filter(p => p.owner === u.f && p.adj.some(n => n.owner !== u.f));
+      if (line.length) return at(line[Math.floor(k * line.length)]);
     }
-    if (pi < 0) {
-      const open = G.points.filter(p => p.owner !== u.f).sort((a, b) => dist(u, a) - dist(u, b));
-      if (!open.length) {
-        const hs = enemyHQs(u.f).sort((a, b) => dist(u, a) - dist(u, b));
-        if (hs.length) { const t = hs[0], a = Math.atan2(u.y - t.y, u.x - t.x) + (u.hash - 0.5); return { x: t.x + Math.cos(a) * 200, y: t.y + Math.sin(a) * 170 }; }
-        pi = G.points[Math.floor(u.hash * G.points.length)].i;
-      } else pi = (open.length > 1 && u.hash > 0.62 ? open[1] : open[0]).i;
+    if (threatened.length && k < 0.3) return at(threatened.sort((a, b) => dist(u, a) - dist(u, b))[0]);
+    const open = fronts(u.f).sort((a, b) => dist(u, a) - dist(u, b));
+    if (!open.length) {
+      const hs = enemyHQs(u.f).sort((a, b) => dist(u, a) - dist(u, b));
+      if (hs.length) { const t = hs[0], a = Math.atan2(u.y - t.y, u.x - t.x) + (k - 0.5); return { x: t.x + Math.cos(a) * 230, y: t.y + Math.sin(a) * 190 }; }
+      return at(G.points[Math.floor(k * G.points.length)]);
     }
-    const p = G.points[pi], a = u.hash * TAU + G.t * 0.06, k = 0.25 + 0.4 * ((u.hash * 7) % 1);
-    return { x: p.x + Math.cos(a) * POINT_R * k, y: p.y + Math.sin(a) * POINT_R * k, pi };
+    const pick = open.length > 2 && k > 0.85 ? open[2] : open.length > 1 && k > 0.55 ? open[1] : open[0];
+    return at(pick);
   }
   function think(u) {
     const c = CLS[u.cls];
     let best = null, bd = c.sight;
     for (const o of G.units) {
       if (!o.alive || o.f === u.f || o.inPod) continue;
-      const d = dist(u, o) - o.r * 0.5 - (o.kind === 'walker' ? 40 : 0);
+      if (o.kind === 'air' && u.cls === 'sniper') continue;
+      const d = dist(u, o) - o.r * 0.5 - (VEH[o.kind] ? 30 : 0);
       if (d < bd) { bd = d; best = o; }
     }
     u.target = best;
     u.hqTarget = null;
-    if (!best) for (const h of enemyHQs(u.f)) if (dist(u, h) < c.range + HQ_R) { u.hqTarget = h; break; }
+    if (!best && u.kind !== 'air') for (const h of enemyHQs(u.f)) if (dist(u, h) < c.range + HQ_R) { u.hqTarget = h; break; }
     u.goal = pickGoal(u);
     if (c.heal) {
       let hb = null, hr = 0.92;
-      for (const o of G.units) if (o.alive && o.f === u.f && o !== u && o.kind !== 'walker' && dist(u, o) < 300 && o.hp / o.maxHp < hr) { hr = o.hp / o.maxHp; hb = o; }
+      for (const o of G.units) if (o.alive && o.f === u.f && o !== u && o.kind === 'inf' && dist(u, o) < 300 && o.hp / o.maxHp < hr) { hr = o.hp / o.maxHp; hb = o; }
       u.healTarget = hb;
     }
-    // abilities loaded by the viewer fire at good moments
     const r = u.owner;
     if (r && u.kind === 'inf') {
       if (r.charges.grenade > 0 && u.gcd <= 0) {
         for (const e of G.units) {
-          if (!e.alive || e.f === u.f || dist(u, e) > 320) continue;
+          if (!e.alive || e.f === u.f || e.kind === 'air' || dist(u, e) > 320) continue;
           let n = 0; for (const o of G.units) if (o.alive && o.f !== u.f && Math.hypot(o.x - e.x, o.y - e.y) < 80) n++;
-          if (n >= 2 || e.kind === 'walker' || (u.hp < u.maxHp * 0.35 && n >= 1)) { r.charges.grenade--; u.gcd = 2.5; launch(u, e.x, e.y, 'grenade', 80, 90); u.ack = { icon: 'grenade', t: 1 }; break; }
+          if (n >= 2 || VEH[e.kind] || (u.hp < u.maxHp * 0.35 && n >= 1)) { r.charges.grenade--; u.gcd = 2.5; launch(u, e.x, e.y, 'grenade', 80, 90); u.ack = { icon: 'grenade', t: 1 }; break; }
         }
       }
       if (r.charges.stim > 0 && u.stimT <= 0 && u.target && dist(u, u.target) < c.range && u.hp > u.maxHp * 0.45) {
@@ -340,63 +403,94 @@
   }
 
   function steer(u, dt) {
-    const c = CLS[u.cls];
+    const c = CLS[u.cls], air = u.kind === 'air';
     let spd = c.speed * (u.stimT > 0 ? 1.4 : 1), dx = 0, dy = 0, move = true;
     const t = u.target && u.target.alive ? u.target : null;
     if (G.state !== 'war') move = false;
-    else if (u.healTarget && u.healTarget.alive) {
+    else if (air) {
+      // gunships circle their objective, sweeping over targets
+      const g0 = t || u.goal || u;
+      const a = G.t * 0.5 + u.hash * TAU, ox = g0.x + Math.cos(a) * 260, oy = g0.y + Math.sin(a) * 220;
+      dx = ox - u.x; dy = oy - u.y;
+    } else if (u.healTarget && u.healTarget.alive) {
       const d = dist(u, u.healTarget);
       if (d > 110) { dx = u.healTarget.x - u.x; dy = u.healTarget.y - u.y; } else move = false;
     } else if (t) {
       const d = dist(u, t);
-      if (d <= c.range * 0.9) { // in range: hold ground and strafe a little
-        dx = -(t.y - u.y) * u.side; dy = (t.x - u.x) * u.side; spd *= 0.22;
+      if (d <= c.range * 0.9) {
+        dx = -(t.y - u.y) * u.side; dy = (t.x - u.x) * u.side; spd *= VEH[u.kind] ? 0.1 : 0.22;
         if (Math.sin(G.t * 0.7 + u.hash * 9) > 0.6) u.side *= -1;
       } else { dx = t.x - u.x; dy = t.y - u.y; }
     } else if (u.hqTarget) {
       if (dist(u, u.hqTarget) > c.range + HQ_R * 0.5) { dx = u.hqTarget.x - u.x; dy = u.hqTarget.y - u.y; } else move = false;
     } else if (u.goal) {
       dx = u.goal.x - u.x; dy = u.goal.y - u.y;
-      if (Math.hypot(dx, dy) < 14) move = false;
+      if (Math.hypot(dx, dy) < 16) move = false;
     } else move = false;
     let vx = 0, vy = 0;
     if (move) {
       const l = Math.hypot(dx, dy) || 1; vx = dx / l * spd; vy = dy / l * spd;
-      // swing around rocks and HQs instead of walking into them
-      const obs = G.rocks.concat(G.side.map(s => ({ x: s.hq.x, y: s.hq.y, r: HQ_R })));
-      for (const o of obs) {
-        const ox = o.x - u.x, oy = o.y - u.y, od = Math.hypot(ox, oy), clear = o.r + u.r + 46;
-        if (od < clear && (ox * vx + oy * vy) > 0) {
-          const k = (1 - od / clear) * 1.6, side = (ox * vy - oy * vx) > 0 ? 1 : -1;
-          vx += -oy / od * side * spd * k; vy += ox / od * side * spd * k;
+      if (!air) {
+        // go around rocks, buildings and gates instead of into them; a detour kicks in when stuck
+        for (const o of G.obstacles) {
+          const ox = o.x - u.x, oy = o.y - u.y;
+          if (Math.abs(ox) > 260 || Math.abs(oy) > 260) continue;
+          const od = Math.hypot(ox, oy), clear = o.r + u.r + 46;
+          if (od < clear && (ox * vx + oy * vy) > 0) {
+            const k = (1 - od / clear) * 1.7, side = (ox * vy - oy * vx) > 0 ? 1 : -1;
+            vx += -oy / od * side * spd * k; vy += ox / od * side * spd * k;
+          }
         }
+        if (u.detourT > 0) { u.detourT -= dt; vx += -dy / l * spd * u.side * 1.2; vy += dx / l * spd * u.side * 1.2; }
+        const l2 = Math.hypot(vx, vy) || 1; vx = vx / l2 * spd; vy = vy / l2 * spd;
       }
-      const l2 = Math.hypot(vx, vy) || 1; vx = vx / l2 * spd; vy = vy / l2 * spd;
     }
-    // personal space
-    for (const o of G.units) {
-      if (o === u || !o.alive || o.inPod) continue;
-      const ox = u.x - o.x, oy = u.y - o.y, d = Math.hypot(ox, oy), min = u.r + o.r + 4;
-      if (d < min && d > 0.01) { const push = (min - d) / min * 120 * (o.kind === 'walker' ? 2 : 1); vx += ox / d * push; vy += oy / d * push; }
+    if (!air) for (const o of G.units) {
+      if (o === u || !o.alive || o.inPod || o.kind === 'air') continue;
+      const ox = u.x - o.x, oy = u.y - o.y;
+      if (Math.abs(ox) > 70 || Math.abs(oy) > 70) continue;
+      const d = Math.hypot(ox, oy), min = u.r + o.r + 4;
+      if (d < min && d > 0.01) { const push = (min - d) / min * 120 * (VEH[o.kind] ? 2 : 1) / (VEH[u.kind] ? 3 : 1); vx += ox / d * push; vy += oy / d * push; }
     }
-    const k = Math.min(1, dt * 7);
+    if (VEH[u.kind] && u.kind !== 'walker') {
+      // vehicles turn their hull toward where they want to go
+      const sp = Math.hypot(vx, vy);
+      if (sp > 5) {
+        const want = Math.atan2(vy, vx), da = angDiff(u.heading, want);
+        u.heading += clamp(da, -dt * (air ? 1.6 : 1.8), dt * (air ? 1.6 : 1.8));
+        const fwd = Math.max(air ? 0.5 : 0, Math.cos(da)) * sp;
+        vx = Math.cos(u.heading) * fwd; vy = Math.sin(u.heading) * fwd;
+        u.bank = clamp(da, -0.6, 0.6);
+      }
+    }
+    const k = Math.min(1, dt * (air ? 2 : 7));
     u.vx += (vx - u.vx) * k; u.vy += (vy - u.vy) * k;
     u.x += u.vx * dt; u.y += u.vy * dt;
-    // hard collisions
-    for (const o of G.rocks) { const ox = u.x - o.x, oy = u.y - o.y, d = Math.hypot(ox, oy), min = o.r + u.r; if (d < min) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; } }
-    for (const s of G.side) { const h = s.hq, ox = u.x - h.x, oy = u.y - h.y, d = Math.hypot(ox, oy), min = HQ_R * 0.85 + u.r; if (d < min && d > 0) { u.x = h.x + ox / d * min; u.y = h.y + oy / d * min; } }
-    u.x = clamp(u.x, 20, W.WW - 20); u.y = clamp(u.y, 24, W.WH - 20);
+    if (!air) {
+      for (const o of G.obstacles) {
+        const ox = u.x - o.x, oy = u.y - o.y;
+        if (Math.abs(ox) > 200 || Math.abs(oy) > 200) continue;
+        const d = Math.hypot(ox, oy), min = o.r * 0.9 + u.r;
+        if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; }
+      }
+    }
+    u.x = clamp(u.x, 30, W.WW - 30); u.y = clamp(u.y, 30, W.WH - 30);
     const sp = Math.hypot(u.vx, u.vy);
-    u.moving = sp > 10;
+    u.moving = sp > 10; u.dist += sp * dt;
     u.walk += dt * sp * (u.kind === 'walker' ? 0.07 : 0.16);
-    // aim: at the target, else where we're walking
+    // stuck detection: no progress toward the goal for a while → walk sideways for a bit
+    if (move && !t && u.goal && !air) {
+      u.stuckT += dt;
+      if (u.stuckT > 2.5) { const d = Math.hypot(u.goal.x - u.x, u.goal.y - u.y); if (d > u.lastD - 40) { u.detourT = 1.6; u.side *= -1; } u.lastD = d; u.stuckT = 0; }
+    }
     const ax = t ? t.x : u.hqTarget ? u.hqTarget.x : u.healTarget ? u.healTarget.x : u.x + u.vx;
     const ay = t ? t.y : u.hqTarget ? u.hqTarget.y : u.healTarget ? u.healTarget.y : u.y + u.vy;
     if (t || u.hqTarget || u.healTarget || sp > 10) { u.aim = Math.atan2((ay - u.y) * W.TILT, ax - u.x); u.waim = Math.atan2(ay - u.y, ax - u.x); }
     if (u.kind === 'walker' && u.moving) {
       const st = Math.floor(u.walk / Math.PI);
-      if (st !== u.stepT) { u.stepT = st; fx.shake(0.06); sfx.stomp(); fx.smoke(u.x, u.y, 0, 1, 10, 0.5); }
+      if (st !== u.stepT) { u.stepT = st; fx.shake(0.04); sfx.stomp(); fx.smoke(u.x, u.y, 0, 1, 10, 0.5); }
     }
+    if (u.kind === 'tank' && u.moving && Math.random() < 0.2) fx.part('smoke', u.x - Math.cos(u.heading) * 34, u.y - Math.sin(u.heading) * 34, 6, { vz: 12, life: 1, size: 6, col: 0.4 });
   }
 
   function fire(u, dt) {
@@ -406,18 +500,18 @@
     const tx = t ? t.x : u.hqTarget ? u.hqTarget.x : 0, ty = t ? t.y : u.hqTarget ? u.hqTarget.y : 0;
     const inRange = (t && dist(u, t) <= c.range) || (u.hqTarget && dist(u, u.hqTarget) <= c.range + HQ_R * 0.7);
     const shotAt = () => { if (t) shoot(u, tx, ty, t, c.dmg, c.acc, u.cls, u.cls === 'sniper' ? 3.5 : 2); else { shoot(u, tx + R(-50, 50), ty + R(-30, 30), null, 0, 1, u.cls); hurtHQ(u.hqTarget, c.dmg * 0.8, u); } };
-    // medic beam
     if (c.heal && u.healTarget && u.healTarget.alive && dist(u, u.healTarget) < 140) {
       u.healTarget.hp = Math.min(u.healTarget.maxHp, u.healTarget.hp + c.heal * dt); u.healing = true;
       if (!inRange) return;
     } else u.healing = false;
     if (!inRange || G.state !== 'war') { u.aimT = 0; u.burst = 0; return; }
-    if (c.aim) { // sniper: visible laser, then the shot
+    if (c.aim) {
       if (u.aimT > 0) { u.aimT -= dt; if (u.aimT <= 0) { shotAt(); sfx.sniper(); } }
       else if (u.cd <= 0) { u.aimT = c.aim; u.cd = c.cd; }
     } else if (c.rocket) {
-      if (u.cd <= 0) { u.cd = c.cd; launch(u, tx, ty, 'rocket', c.dmg, c.splash); }
-      if (c.mg && t && dist(u, t) < c.mg.range) { u.mgcd -= dt; if (u.mgcd <= 0) { u.mgcd = c.mg.cd; shoot(u, tx, ty, t, c.mg.dmg, 0.6, 'walker'); sfx.shot(u.f, 'mg'); } }
+      const tAir = t && t.kind === 'air';
+      if (u.cd <= 0 && (!tAir || u.kind !== 'tank')) { u.cd = c.cd; launch(u, tx, ty, 'rocket', c.dmg, c.splash, tAir); }
+      if (c.mg && t && dist(u, t) < c.mg.range) { u.mgcd -= dt; if (u.mgcd <= 0) { u.mgcd = c.mg.cd; shoot(u, tx, ty, t, c.mg.dmg, 0.6, u.kind === 'tank' ? 'tank' : u.kind); sfx.shot(u.f, 'mg'); } }
     } else {
       if (u.cd <= 0 && u.burst <= 0) { u.burst = c.burst; u.burstT = 0; u.cd = c.cd; }
       if (u.burst > 0) { u.burstT -= dt; if (u.burstT <= 0) { shotAt(); sfx.shot(u.f, u.cls); u.burst--; u.burstT = c.gap; } }
@@ -433,7 +527,7 @@
       if (u.inPod) continue;
       if (!u.alive) {
         u.deadT += dt;
-        if (u.kind !== 'inf') { if (u.deadT > 2) G.units.splice(i, 1); continue; }
+        if (u.kind !== 'inf') { if (u.deadT > (VEH[u.kind] ? 3 : 14)) G.units.splice(i, 1); continue; }
         if (G.state === 'war') {
           u.respawnT -= dt;
           if (u.respawnT <= 0) { if (u.owner && u.owner.nextCls) { setClass(u, u.owner.nextCls); u.owner.nextCls = null; } spawn(u, true); }
@@ -450,20 +544,39 @@
       }
     }
   }
+  // AI armor and air: each faction keeps a few tanks and a gunship in the field
+  function updateVehicles(dt) {
+    for (const s of G.side) {
+      for (const kind of ['tank', 'air']) {
+        const want = kind === 'tank' ? cfg.tanks : cfg.air;
+        const have = G.units.filter(u => u.f === s.f && u.kind === kind && u.alive).length;
+        if (have >= want) continue;
+        s.vehT[kind] -= dt;
+        if (s.vehT[kind] > 0) continue;
+        s.vehT[kind] = kind === 'tank' ? 30 : 45;
+        const v = makeUnit(s.f, kind, null, kind);
+        v.name = `${F[s.f].cs} ${kind === 'tank' ? 'ARMOR' : 'GUNSHIP'}-${(uid % 90) + 10}`;
+        spawn(v, true);
+      }
+    }
+  }
 
-  // ---------------- shells, HQ turrets, capture, scoring ----------------
+  // ---------------- shells, gate turrets, capture, scoring ----------------
   function updateShells(dt) {
     for (let i = G.shells.length - 1; i >= 0; i--) {
       const s = G.shells[i]; s.t += dt;
       const k = Math.min(1, s.t / s.T);
       s.x = s.sx + (s.tx - s.sx) * k; s.y = s.sy + (s.ty - s.sy) * k;
-      s.z = s.arc ? 18 + Math.sin(k * Math.PI) * 120 : 18 * (1 - k) + 8;
+      s.z = s.arc ? 18 + Math.sin(k * Math.PI) * 120 : s.z0 + (s.z1 + 8 - s.z0) * k;
       if (Math.random() < 0.5) fx.part('smoke', s.x, s.y, s.z, { life: 0.5, size: s.arc ? 3 : 5, col: 0.7, vz: 5 });
       if (k >= 1) {
         G.shells.splice(i, 1);
-        weaponFx(s.f, s.x, s.y, s.kind === 'grenade' ? 0.9 : s.src.kind === 'walker' ? 0.9 : 0.6);
-        sfx.boom(s.kind === 'grenade' ? 0.9 : 0.6);
-        splash(s.x, s.y, s.rad, s.dmg, s.src, s.kind === 'grenade' ? 'grenade' : s.src.cls, 0.6);
+        const big = s.kind === 'grenade' ? 0.9 : s.src.kind === 'tank' ? 1.1 : VEH[s.src.kind] ? 0.9 : 0.6;
+        if (s.air) { fx.part('flash', s.x, s.y, s.z, { life: 0.2, size: 60, col: '#ffd27a' }); fx.sparks(s.x, s.y, s.z, 10, '#ffd27a', 200); }
+        else weaponFx(s.f, s.x, s.y, big);
+        sfx.boom(big);
+        hot(s.x, s.y, 2.5 * big);
+        splash(s.x, s.y, s.rad, s.dmg, s.src, s.kind === 'grenade' ? 'grenade' : s.src.kind === 'inf' || s.src.kind === 'escort' ? s.src.cls : s.src.kind, 0.6, s.air);
       }
     }
   }
@@ -475,17 +588,17 @@
       for (let i = 0; i < 2; i++) {
         h.tflash[i] = Math.max(0, h.tflash[i] - dt * 8); h.tcd[i] -= dt;
         const tx = h.x + A.hqTurrets[i].dx, ty = h.y;
-        let best = null, bd = 330;
+        let best = null, bd = 380;
         for (const o of G.units) if (o.alive && o.f !== s.f && !o.inPod) { const d = Math.hypot(o.x - tx, o.y - ty); if (d < bd) { bd = d; best = o; } }
         if (!best) continue;
         h.threatT = 3;
-        h.turret[i] = Math.atan2((best.y - ty) * W.TILT + 30, best.x - tx);
+        h.turret[i] = Math.atan2((best.y - ty) * W.TILT + 30 - bodyZ(best), best.x - tx);
         if (h.tcd[i] <= 0) {
-          h.tcd[i] = 0.28;
+          h.tcd[i] = 0.25;
           const hit = Math.random() < 0.7;
-          fx.tracer(tx + Math.cos(h.turret[i]) * 26, ty, 70, best.x + (hit ? 0 : R(-20, 20)), best.y + (hit ? 0 : R(-20, 20)), 15, WEAPON_COL[s.f], 2.5, 0.08);
+          fx.tracer(tx + Math.cos(h.turret[i]) * 26, ty, 70, best.x + (hit ? 0 : R(-20, 20)), best.y + (hit ? 0 : R(-20, 20)), bodyZ(best), WEAPON_COL[s.f], 2.5, 0.08);
           h.tflash[i] = 1; sfx.shot(s.f, 'turret');
-          if (hit) damage(best, 12, { f: s.f, name: `${F[s.f].short} DEFENSES`, owner: null }, 'turret');
+          if (hit) damage(best, VEH[best.kind] ? 30 : 14, { f: s.f, name: `${F[s.f].short} DEFENSES`, owner: null }, 'turret');
         }
       }
     }
@@ -493,29 +606,33 @@
   function updatePoints(dt) {
     for (const p of G.points) {
       const counts = new Array(NF).fill(0);
-      for (const u of G.units) if (u.alive && !u.inPod && Math.hypot(u.x - p.x, u.y - p.y) < POINT_R) counts[u.f] += u.kind === 'walker' ? 3 : 1;
+      for (const u of G.units) if (u.alive && !u.inPod && u.kind !== 'air' && Math.abs(u.x - p.x) < POINT_R && Math.hypot(u.x - p.x, u.y - p.y) < POINT_R) counts[u.f] += VEH[u.kind] ? 2 : 1;
       p.counts = counts;
       const present = counts.map((n, f) => n > 0 ? f : -1).filter(f => f >= 0);
       p.contested = present.length > 1;
-      if (present.length !== 1 || G.state !== 'war') continue;
-      const f = present[0], rate = CAP_RATE * (1 + Math.min(counts[f], 6) * 0.22) * dt;
+      if (p.contested) hot(p.x, p.y, dt * 1.5);
+      p.locked = present.length === 1 && present[0] !== p.owner && !canCapture(p, present[0]);
+      if (present.length !== 1 || G.state !== 'war' || p.locked) continue;
+      const f = present[0], rate = CAP_RATE * (1 + Math.min(counts[f], 8) * 0.18) * dt;
       if (p.owner === f) { p.prog = Math.min(1, p.prog + rate); p.capF = f; continue; }
+      hot(p.x, p.y, dt * 1.2);
       if (p.capF === f || p.prog <= 0) {
         p.capF = f; p.prog += rate;
         if (p.prog >= 1) {
           p.prog = 1; const was = p.owner; p.owner = f;
-          G.announce(`${W.NATO[p.letter]} SECURED`, F[f].name, F[f].color, { speak: `${F[f].short} has secured ${W.NATO[p.letter].toLowerCase()}` });
+          G.announce(`${p.name} SECURED`, F[f].name, F[f].color, { speak: `${F[f].short} has secured ${p.name.toLowerCase()}` });
           sfx.capture();
+          G.focusOn(p.x, p.y, 2, 4, p.name);
           const names = [];
           for (const u of G.units) if (u.alive && u.owner && u.f === f && u.kind === 'inf' && Math.hypot(u.x - p.x, u.y - p.y) < POINT_R) { u.owner.war.caps++; stat(u.owner).caps++; names.push(u.owner.name); }
-          BB.events.emit('w:capture', { point: p.letter, name: W.NATO[p.letter], f, from: was, names });
+          BB.events.emit('w:capture', { point: p.letter, name: p.name, f, from: was, names });
           fx.ring(p.x, p.y, 20, POINT_R * 1.4, 0.8, A.rgba(F[f].color, 1).replace(/[\d.]+\)$/, ''), 5);
         }
       } else {
         p.prog -= rate * 1.2;
         if (p.prog <= 0) {
           p.prog = 0;
-          if (p.owner >= 0) { G.announce(`${W.NATO[p.letter]} LOST`, F[p.owner].name, '#ff6a6a'); sfx.lost(); }
+          if (p.owner >= 0) { G.announce(`${p.name} LOST`, F[p.owner].name, '#ff6a6a'); sfx.lost(); }
           p.owner = -1; p.capF = f;
         }
       }
@@ -527,10 +644,9 @@
     for (const s of G.side) {
       const tally = { push: 0, hold: 0 }, ft = new Array(G.points.length).fill(0);
       for (const [k, v] of s.votes) { if (t - v.t > VOTE_WINDOW) s.votes.delete(k); else tally[v.o]++; }
-      for (const [k, v] of s.fvotes) { if (t - v.t > VOTE_WINDOW) s.fvotes.delete(k); else ft[v.p]++; }
+      for (const [k, v] of s.fvotes) { if (t - v.t > VOTE_WINDOW || v.p >= ft.length) s.fvotes.delete(k); else ft[v.p]++; }
       const order = tally.hold > tally.push ? 'hold' : 'push';
       let focus = -1, fb = 0; ft.forEach((n, i) => { if (n > fb) { fb = n; focus = i; } });
-      // new orders flash in the faction panel (center-screen callouts are kept for big moments)
       if (G.state === 'war' && (order !== s.order || focus !== s.focus) && (tally.push + tally.hold + fb) > 0) { s.orderT = G.t; sfx.radio(); }
       s.order = order; s.focus = focus; s.tally = tally; s.ftally = ft;
     }
@@ -539,10 +655,12 @@
 
   // ---------------- support: drop pods, orbital strikes, walkers, capital barrage ----------------
   function frontFor(f) {
-    const s = G.side[f];
-    const pi = s.focus >= 0 ? s.focus : (G.points.filter(p => p.owner !== f).sort((a, b) => dist(a, L.hqs[f]) - dist(b, L.hqs[f]))[0] || G.points[0]).i;
-    const p = G.points[pi], h = L.hqs[f], a = Math.atan2(h.y - p.y, h.x - p.x);
-    return { x: p.x + Math.cos(a) * 90 + R(-50, 50), y: p.y + Math.sin(a) * 90 + R(-40, 40) };
+    const s = G.side[f], h = s.hq;
+    let p = s.focus >= 0 ? G.points[s.focus] : null;
+    if (!p) { const fr = fronts(f); p = fr.sort((a, b) => b.counts.reduce((x, y) => x + y, 0) - a.counts.reduce((x, y) => x + y, 0) || dist(a, h) - dist(b, h))[0] || G.points[0]; }
+    const own = p.adj.filter(n => n.owner === f).sort((a, b) => dist(a, p) - dist(b, p))[0] || h;
+    const a = Math.atan2(own.y - p.y, own.x - p.x);
+    return { x: p.x + Math.cos(a) * 170 + R(-50, 50), y: p.y + Math.sin(a) * 170 + R(-40, 40), p };
   }
   function dropPod(r, f, escorts, kind = 'pod') {
     const at = frontFor(f), cargo = [];
@@ -554,6 +672,7 @@
       for (let i = 0; i < escorts; i++) { const e = makeUnit(f, i % 2 ? 'heavy' : 'trooper', null, 'escort'); e.name = (r ? r.name : F[f].short) + '·' + (i + 1); e.inPod = true; e.escortOf = r; cargo.push(e); }
     }
     G.pods.push({ x: at.x, y: at.y, z: kind === 'walker' ? 1300 : 1100, vz: kind === 'walker' ? -1300 : -1500, f, cargo, kind, t: 0, landed: false, open: 0, r });
+    G.focusOn(at.x, at.y, kind === 'walker' ? 4 : 3, 4.5, at.p.name);
     sfx.pod();
   }
   function updatePods(dt) {
@@ -564,7 +683,7 @@
         if (p.z <= 0) {
           p.z = 0; p.landed = true; p.t = 0;
           const big = p.kind === 'walker';
-          fx.explode(p.x, p.y, big ? 1.8 : 1.1, '#ff9a3a'); sfx.boom(big ? 1.8 : 1.1); fx.shake(big ? 0.5 : 0.25);
+          fx.explode(p.x, p.y, big ? 1.8 : 1.1, '#ff9a3a'); sfx.boom(big ? 1.8 : 1.1); fx.shake(big ? 0.5 : 0.25); hot(p.x, p.y, 10);
           splash(p.x, p.y, big ? 120 : 90, big ? 120 : 60, { f: p.f, name: p.r ? p.r.name : 'DROP POD', owner: p.r || null }, 'pod', 0.3);
           p.cargo.forEach((u, k) => {
             const a = k / Math.max(1, p.cargo.length) * TAU;
@@ -583,14 +702,14 @@
     let best = null, bn = 0;
     if (!at) {
       for (const e of G.units) {
-        if (!e.alive || e.f === f) continue;
-        let n = 0; for (const o of G.units) if (o.alive && o.f !== f && Math.hypot(o.x - e.x, o.y - e.y) < 140) n += o.owner ? 1.2 : 1;
+        if (!e.alive || e.f === f || e.kind === 'air') continue;
+        let n = 0; for (const o of G.units) if (o.alive && o.f !== f && o.kind !== 'air' && Math.hypot(o.x - e.x, o.y - e.y) < 140) n += o.owner ? 1.2 : VEH[o.kind] ? 3 : 1;
         if (n > bn) { bn = n; best = e; }
       }
       at = best ? { x: best.x, y: best.y } : (() => { const h = enemyHQs(f)[0] || G.points[0]; return { x: h.x, y: h.y }; })();
     }
     G.strikes.push({ x: at.x, y: at.y, t: 0, delay: power >= 1 ? 2.2 : 0.7, f, src, rad: 150 * Math.sqrt(power), dmg: 260 * power, big: power >= 1 });
-    if (power >= 1) sfx.charge();
+    if (power >= 1) { sfx.charge(); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); }
   }
   function updateStrikes(dt) {
     for (let i = G.strikes.length - 1; i >= 0; i--) {
@@ -602,7 +721,7 @@
         fx.ring(s.x, s.y, 10, s.rad * 1.6, 0.7, 'rgba(255,240,210,', 6);
         if (fx.ground) W.scorch(fx.ground, s.x, s.y, s.rad * 0.9, 0.7);
         fx.flash(s.big ? 0.45 : 0.15, F[s.f].light); fx.shake(s.big ? 0.8 : 0.3);
-        sfx.beam(s.big);
+        sfx.beam(s.big); hot(s.x, s.y, s.big ? 25 : 6);
         splash(s.x, s.y, s.rad, s.dmg, s.src, 'orbital', 2.5);
       }
       if (s.t > s.delay + 1) G.strikes.splice(i, 1);
@@ -610,14 +729,18 @@
   }
   function capital(f, src) {
     const targets = [];
-    const enemies = G.units.filter(u => u.alive && u.f !== f);
+    const enemies = G.units.filter(u => u.alive && u.f !== f && u.kind !== 'air');
+    const owned = G.points.filter(q => q.owner >= 0 && q.owner !== f);
+    // concentrate the barrage on the biggest enemy concentration
+    const c = enemies.length ? enemies.reduce((b, e) => { const n = enemies.filter(o => dist(o, e) < 400).length; return n > b.n ? { n, e } : b; }, { n: 0, e: enemies[0] }).e : null;
     for (let k = 0; k < 16; k++) {
-      const e = enemies[(Math.random() * enemies.length) | 0];
-      const p = G.points.filter(q => q.owner >= 0 && q.owner !== f)[k % 3];
-      targets.push(e && Math.random() < 0.7 ? { x: e.x, y: e.y } : p ? { x: p.x + R(-80, 80), y: p.y + R(-60, 60) } : { x: R(200, 1700), y: R(200, 1400) });
+      const e = enemies.filter(o => c && dist(o, c) < 700)[k] || enemies[(Math.random() * enemies.length) | 0];
+      const p = owned[k % Math.max(1, owned.length)];
+      targets.push(e && Math.random() < 0.75 ? { x: e.x, y: e.y } : p ? { x: p.x + R(-100, 100), y: p.y + R(-80, 80) } : { x: R(400, W.WW - 400), y: R(300, W.WH - 300) });
     }
     G.barrages.push({ f, src, t: 0, dur: 8, targets, fired: 0 });
-    G.side[f].score += 15;
+    G.side[f].score += 25;
+    if (c) G.focusOn(c.x, c.y, 6, 7, 'CAPITAL BARRAGE');
     G.announce('CAPITAL SHIP IN ORBIT', `barrage authorized by ${src.name}`, F[f].color, { big: true, dur: 3.5, speak: 'Capital ship in orbit. Barrage incoming.' });
     sfx.capital();
   }
@@ -652,10 +775,9 @@
   // ---------------- war flow ----------------
   function startBriefing() {
     G.state = 'briefing'; G.timer = cfg.briefing;
-    G.pods = []; G.strikes = []; G.shells = []; G.barrages = []; G.feed = []; G.callouts = [];
-    for (const s of G.side) { s.score = 0; s.kills = 0; s.votes.clear(); s.fvotes.clear(); s.order = 'push'; s.focus = -1; Object.assign(s.hq, { hp: HQ_HP, alive: true, threatT: 0, alarmT: -99 }); }
-    for (const p of G.points) Object.assign(p, { owner: -1, capF: -1, prog: 0, contested: false });
-    // keep viewers who were active recently; their trooper is waiting in formation
+    G.pods = []; G.strikes = []; G.shells = []; G.barrages = []; G.corpses = []; G.feed = []; G.callouts = []; G.focus = null; G.heat.fill(0);
+    for (const s of G.side) { s.score = 0; s.kills = 0; s.votes.clear(); s.fvotes.clear(); s.order = 'push'; s.focus = -1; s.vehT = { tank: 4 + s.f, air: 18 + s.f * 3 }; Object.assign(s.hq, { hp: HQ_HP, alive: true, threatT: 0, alarmT: -99 }); }
+    buildContinent(cfg.seed || (G.warNo * 101 + 7));
     G.units = [];
     const cutoff = now() - cfg.keepRoster * 60;
     for (const [k, r] of G.roster) {
@@ -669,7 +791,7 @@
   }
   function startWar() {
     G.state = 'war'; G.timer = cfg.warTime; G.t0 = G.t;
-    for (const u of G.units) { u.alive = true; u.thinkT = Math.random() * 0.4; }
+    for (const u of G.units) { u.alive = true; u.thinkT = Math.random() * 0.4; u.goal = pickGoal(u); }
     G.announce('ENGAGE', `WAR #${G.warNo} HAS BEGUN`, '#e8f6ff', { big: true, dur: 3, speak: 'Engage!' });
     sfx.horn();
     const q = G.queue.splice(0); q.forEach((fn, i) => setTimeout(fn, 2500 + i * 900));
@@ -684,45 +806,53 @@
     for (const r of rs) { const s = stat(r); s.name = r.name; s.wars++; if (r.f === winner) s.wins++; }
     saveStats();
     G.result = { war: G.warNo, winner, reason, fallen, scores: G.side.map(s => s.score), kills: G.side.map(s => s.kills),
+      territory: G.side.map(s => G.points.filter(p => p.owner === s.f).length), facilities: G.points.length,
       mvp: best('kills'), capper: best('caps'), backer: best('given'), players: rs.length };
     const w = F[winner];
-    G.announce(`${w.short} VICTORIOUS`, reason === 'hq' ? `${F[fallen].short} HQ DESTROYED` : reason === 'score' ? 'SCORE LIMIT REACHED' : 'TIME EXPIRED', w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious` });
+    const why = reason === 'hq' ? `${F[fallen].short} WARPGATE DESTROYED` : reason === 'score' ? 'SCORE LIMIT REACHED' : reason === 'territory' ? 'CONTINENT LOCKED' : 'TIME EXPIRED';
+    G.announce(`${w.short} VICTORIOUS`, why, w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious` });
     sfx.victory();
     BB.events.emit('w:end', G.result);
     G.warNo++;
   }
   G.startWar = startWar; G.startBriefing = startBriefing;
-  G._test = { hurtHQ, orbital, dropPod, capital }; // used by the test harness only
+  G.canCapture = canCapture; G.fronts = fronts;
+  G._test = { hurtHQ, orbital, dropPod, capital };
 
   // ---------------- main update ----------------
+  const tickUnitsIdle = dt => { for (const u of G.units) { u.walk += dt * 0.5; u.flash = Math.max(0, u.flash - dt * 6); u.muzzle = 0; if (!u.alive) u.deadT += dt; if (u.ack) { u.ack.t -= dt; if (u.ack.t <= 0) u.ack = null; } if (u.radio) { u.radio.t -= dt; if (u.radio.t <= 0) u.radio = null; } } };
   G.update = function (dt) {
     G.t += dt;
     for (const c of G.callouts) c.t += dt;
     G.callouts = G.callouts.filter(c => c.t < c.dur);
     for (const b of G.banners) b.t += dt;
     G.banners = G.banners.filter(b => b.t < b.dur);
+    const decay = Math.exp(-dt * 0.35); for (let i = 0; i < G.heat.length; i++) G.heat[i] *= decay;
     voteT -= dt; if (voteT <= 0) { voteT = 1; updateVotes(); }
     if (G.state === 'briefing') {
       const h = [...G.roster.values()].filter(r => r.unit).length;
       if (h >= cfg.minPlayers) { G.timer -= dt; if (G.timer <= 0) startWar(); }
       else G.timer = Math.max(G.timer, Math.min(cfg.briefing, 20));
-      // idle troopers shuffle a little in formation
-      for (const u of G.units) { u.walk += dt * 0.5; u.flash = Math.max(0, u.flash - dt * 6); if (u.ack) { u.ack.t -= dt; if (u.ack.t <= 0) u.ack = null; } if (u.radio) { u.radio.t -= dt; if (u.radio.t <= 0) u.radio = null; } }
+      tickUnitsIdle(dt);
     } else if (G.state === 'war') {
       G.timer -= dt;
-      updateUnits(dt); updateShells(dt); updateHQs(dt); updatePoints(dt); updatePods(dt); updateStrikes(dt); updateBarrages(dt);
+      updateUnits(dt); updateVehicles(dt); updateShells(dt); updateHQs(dt); updatePoints(dt); updatePods(dt); updateStrikes(dt); updateBarrages(dt);
+      for (const u of G.units) if (u.alive && u.owner && u.kind === 'inf') hot(u.x, u.y, dt * 0.15);
       scoreT -= dt;
-      if (scoreT <= 0) { scoreT = SCORE_TICK; for (const p of G.points) if (p.owner >= 0) G.side[p.owner].score += 1; }
+      if (scoreT <= 0) { scoreT = SCORE_TICK; for (const p of G.points) if (p.owner >= 0) G.side[p.owner].score += 1; rebalance(); }
       if (G.state === 'war') {
         const top = G.side.slice().sort((a, b) => b.score - a.score);
-        if (top[0].score >= cfg.scoreLimit) endWar(top[0].f, 'score');
+        const terr = G.side.map(s => G.points.filter(p => p.owner === s.f).length / G.points.length);
+        const lock = terr.findIndex(v => v >= cfg.territoryWin);
+        if (lock >= 0) endWar(lock, 'territory');
+        else if (top[0].score >= cfg.scoreLimit) endWar(top[0].f, 'score');
         else if (G.timer <= 0) endWar(top[0].f, 'time');
         else if (G.timer < 30 && G.timer + dt >= 30) { G.announce('30 SECONDS REMAIN', '', '#ffd27a', { speak: 'Thirty seconds remain' }); sfx.alarm(); }
       }
     } else {
       G.timer -= dt;
       updateShells(dt); updatePods(dt); updateStrikes(dt);
-      for (const u of G.units) { u.flash = Math.max(0, u.flash - dt * 6); u.muzzle = 0; if (!u.alive) u.deadT += dt; }
+      tickUnitsIdle(dt);
       if (G.timer <= 0) startBriefing();
     }
   };

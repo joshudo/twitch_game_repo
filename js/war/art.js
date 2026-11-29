@@ -150,86 +150,156 @@ window.BB = window.BB || {};
   }
 
   // ---------------- infantry ----------------
-  // (x,y) = feet on the ground. s = scale (1 ≈ 36 px tall). aim = screen-space angle.
+  // (x,y) = feet on the ground. s = scale (1 ≈ 38 px tall). aim = screen-space angle.
+  // Built from parts: jointed legs, belt and pouches, chest plate, two arms holding the weapon, helmet with visor.
   function unit(g, x, y, s, fi, cls, o = {}) {
     const f = o.pal || F[fi], fl = o.flash || 0;
     const C = c => fl > 0 ? mix(c, '#ffffff', Math.min(1, fl)) : c;
     const aim = o.aim || 0, dir = Math.cos(aim) >= 0 ? 1 : -1;
     const la = Math.max(-1.0, Math.min(1.0, Math.atan2(Math.sin(aim), Math.abs(Math.cos(aim))))) * 0.8;
-    const k = cls === 'heavy' ? 1.2 : cls === 'sniper' ? 0.96 : 1;
+    const k = cls === 'heavy' ? 1.18 : cls === 'sniper' ? 0.96 : 1;
+    const armorL = shade(f.armor, 0.22), armorDD = shade(f.armorD, -0.35);
     g.save(); g.translate(x, y);
     if (o.alpha != null) g.globalAlpha *= o.alpha;
-    g.fillStyle = 'rgba(0,0,0,0.4)'; ell(g, 0, 0, 11 * s * k, 4 * s * k); g.fill();
-    if (o.fall) { g.rotate(o.fall * 1.5 * -dir); g.globalAlpha *= 1 - o.fall * 0.25; }
+    // soft contact shadow, light from the upper left
+    g.fillStyle = 'rgba(0,0,0,0.42)'; ell(g, 3 * s, 0.5, 11 * s * k, 4 * s * k); g.fill();
+    if (o.fall) { g.rotate(o.fall * 1.5 * -dir); g.translate(0, o.fall * 3); }
     g.scale(s * dir * k, s * k);
-    const step = o.moving ? Math.sin(o.walk || 0) : 0, bob = o.moving ? Math.abs(Math.cos(o.walk || 0)) * 1.2 : 0;
-    // legs
+    const ph = o.walk || 0, moving = !!o.moving;
+    const step = moving ? Math.sin(ph) : 0, bob = moving ? Math.abs(Math.cos(ph)) * 1.3 : Math.sin(ph * 0.4) * 0.3;
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // legs: hip → knee → foot
     for (const i of [-1, 1]) {
-      const off = step * 3.2 * i;
-      g.fillStyle = C(i < 0 ? shade(f.armorD, -0.3) : f.armorD);
-      rr(g, -1.8 + i * 2.6 + off - 1.8, -10, 3.8, 10 - Math.max(0, -step * i) * 1.5, 1.2); g.fill();
-      g.fillStyle = C('#15171a'); rr(g, -1.8 + i * 2.6 + off - 2.2, -2.4, 4.8, 2.4, 1); g.fill();
+      const sw = step * i, lift = Math.max(0, -sw) * 2.2;
+      const hx = i * 2.4, hy = -11 + bob * 0.3, fx = hx + sw * 4, fy = -lift, kx = (hx + fx) / 2 + 1.6 + Math.abs(sw) * 0.8, ky = -5.6 - lift * 0.5;
+      const col = i < 0 ? shade(f.armorD, -0.25) : f.armorD;
+      g.strokeStyle = C('#0d0e10'); g.lineWidth = 5.2; g.beginPath(); g.moveTo(hx, hy); g.lineTo(kx, ky); g.lineTo(fx, fy - 1); g.stroke();
+      g.strokeStyle = C(col); g.lineWidth = 3.6; g.stroke();
+      g.fillStyle = C(i < 0 ? shade(f.armor, -0.2) : f.armor); ell(g, kx + 0.4, ky, 1.9, 1.8); g.fill();
+      g.fillStyle = C('#141518'); rr(g, fx - 2.4, fy - 2.6, 5.6, 2.8, 1); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(fx - 2, fy - 2.6, 4, 0.8);
     }
     g.translate(0, -bob);
-    // pack
-    if (cls === 'medic') { g.fillStyle = C('#d9dde2'); rr(g, -11, -22, 6, 11, 1.5); g.fill(); g.fillStyle = '#3dff8a'; g.fillRect(-9.2, -19.5, 2.4, 6); g.fillRect(-10.8, -17.7, 5.6, 2.4); }
-    else if (cls === 'heavy') { g.fillStyle = C(f.armorD); rr(g, -12, -23, 7, 13, 2); g.fill(); g.fillStyle = C(f.color); g.fillRect(-12, -18, 7, 2); }
-    else if (cls === 'sniper') { g.fillStyle = C(shade(f.armorD, -0.2)); poly(g, [[-9, -22], [-4, -24], [-3, -10], [-10, -12]]); g.fill(); }
-    // rear shoulder pad
-    g.fillStyle = C(shade(f.color, -0.45)); ell(g, -5.5, -18.5, 3.6, 3.6); g.fill();
-    // torso
-    const gr = g.createLinearGradient(-7, -22, 7, -8);
-    gr.addColorStop(0, C(shade(f.armor, 0.15))); gr.addColorStop(1, C(f.armorD));
-    g.fillStyle = gr; rr(g, -7, -22, 14, 13.5, 3.2); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,0.65)'; g.lineWidth = 1; g.stroke();
-    g.fillStyle = C(shade(f.armorD, -0.3)); g.fillRect(-7, -11, 14, 2);
-    g.fillStyle = f.light; g.fillRect(1.5, -18, 3, 1.8);
+    // backpack by class
+    if (cls === 'medic') {
+      g.fillStyle = C('#d9dde2'); rr(g, -11.5, -23, 6.5, 12, 1.5); g.fill(); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 0.8; g.stroke();
+      g.fillStyle = '#3dff8a'; g.fillRect(-9.4, -20.5, 2.4, 6.4); g.fillRect(-11.2, -18.5, 6, 2.4);
+    } else if (cls === 'heavy') {
+      g.fillStyle = C(f.armorD); rr(g, -12.5, -24, 7.5, 14, 2); g.fill();
+      g.fillStyle = C(armorDD); for (let i = 0; i < 3; i++) g.fillRect(-12, -21 + i * 4, 6.5, 1.2);
+      g.fillStyle = C(f.color); g.fillRect(-12.5, -24, 7.5, 2);
+    } else if (cls === 'sniper') {
+      g.fillStyle = C(shade(f.armorD, -0.2)); poly(g, [[-9.5, -23], [-4, -25], [-3, -9], [-11, -11]]); g.fill();
+    } else {
+      g.fillStyle = C(f.armorD); rr(g, -10.5, -22, 5.5, 10, 1.5); g.fill();
+      g.strokeStyle = C(armorDD); g.lineWidth = 0.8; g.beginPath(); g.moveTo(-8, -23); g.lineTo(-9.5, -28); g.stroke(); // antenna
+    }
+    // weapon geometry (shared by arms and gun)
+    const recoil = (o.muzzle || 0) * 1.8;
+    const px = 2.5, py = -15.5, ca = Math.cos(la), sa = Math.sin(la);
+    const W2 = (u, v) => [px + (u - recoil) * ca - v * sa, py + (u - recoil) * sa + v * ca];
+    const grip = W2(1.5, 1.6), fore = W2(cls === 'medic' ? 5 : 9, 1.2);
+    // rear arm to the foregrip, behind the torso
+    g.strokeStyle = C('#0d0e10'); g.lineWidth = 4.4; g.beginPath(); g.moveTo(-4.5, -19); g.lineTo(fore[0] - 3, fore[1] + 1.5); g.lineTo(...fore); g.stroke();
+    g.strokeStyle = C(shade(f.armorD, -0.15)); g.lineWidth = 2.8; g.stroke();
+    // rear shoulder
+    g.fillStyle = C(shade(f.color, -0.45)); ell(g, -5.5, -19, 3.6, 3.4); g.fill();
+    // torso: abdomen, chest plate, belt, pouches
+    g.fillStyle = C(armorDD); rr(g, -5.5, -13, 11, 4, 1.5); g.fill();
+    const gr = g.createLinearGradient(-7, -23, 7, -10);
+    gr.addColorStop(0, C(armorL)); gr.addColorStop(0.55, C(f.armor)); gr.addColorStop(1, C(f.armorD));
+    g.fillStyle = gr; poly(g, [[-6.8, -23], [6.8, -23], [7.4, -16], [5, -11.5], [-5, -11.5], [-7.4, -16]]); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 0.9; g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(0, -22.5); g.lineTo(0, -12); g.moveTo(-6.5, -17.5); g.lineTo(6.5, -17.5); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.28)'; g.beginPath(); g.moveTo(-6.4, -22.6); g.lineTo(3, -22.6); g.stroke(); // rim light
+    g.fillStyle = C('#1b1c1f'); g.fillRect(-6, -11.8, 12, 2.2);
+    g.fillStyle = C(shade(f.armorD, 0.1)); g.fillRect(-5.5, -11.4, 2.6, 2.6); g.fillRect(-1.5, -11.4, 2.6, 2.6); g.fillRect(2.6, -11.4, 2.6, 2.6);
+    g.fillStyle = f.light; g.fillRect(2, -21, 3, 1.4); g.fillStyle = C(f.color); g.fillRect(-6, -16.6, 2, 3);
     // head
     if (f.key === 'helios') {
-      g.fillStyle = C(shade(f.armor, 0.05)); ell(g, 0, -27, 6, 5.8); g.fill(); g.stroke();
-      g.fillStyle = C(shade(f.armor, 0.35)); ell(g, -1.8, -29.4, 2.2, 1.4); g.fill();
-      g.fillStyle = f.light; rr(g, 0.5, -28.6, 6, 3.2, 1.2); g.fill();
-      glow(g, 4, -27, 7, f.color, 0.8);
+      g.fillStyle = C(shade(f.armorD, -0.1)); rr(g, -2.2, -24.5, 5, 3, 1); g.fill(); // neck guard
+      const hg = g.createRadialGradient(-2, -30, 1, 0, -27, 7.5);
+      hg.addColorStop(0, C(shade(f.armor, 0.4))); hg.addColorStop(1, C(shade(f.armor, -0.15)));
+      g.fillStyle = hg; poly(g, [[-5.8, -26], [-5.2, -31], [-1.5, -33.4], [3.5, -32.6], [6.4, -29], [6.4, -24.4], [1, -23.6], [-4.6, -23.8]]); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 0.9; g.stroke();
+      g.fillStyle = '#14100a'; poly(g, [[0.6, -29.6], [6.6, -29.4], [6.6, -25.6], [1.4, -25.8]]); g.fill();
+      g.fillStyle = f.light; poly(g, [[1.4, -29], [6.4, -28.8], [6.4, -27.2], [1.8, -27.4]]); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(-3.6, -31.6, 3, 1);
+      glow(g, 4.5, -28, 7, f.color, 0.75);
     } else if (f.key === 'cobalt') {
-      g.fillStyle = C(shade(f.armor, 0.1)); poly(g, [[-4.5, -33], [4, -33], [6.2, -27], [3, -21.5], [-4.5, -21.5], [-5.5, -27]]); g.fill(); g.stroke();
-      g.strokeStyle = C(f.armorD); g.lineWidth = 1; g.beginPath(); g.moveTo(-3, -33); g.lineTo(-5.5, -37.5); g.stroke();
-      g.fillStyle = f.color; ell(g, 3, -27.5, 1.9, 1.9); g.fill();
-      glow(g, 3, -27.5, 8, f.color, 1);
+      g.fillStyle = C('#15181d'); g.fillRect(-1.6, -24.5, 3.2, 3);
+      const hg = g.createLinearGradient(-5, -34, 6, -22);
+      hg.addColorStop(0, C(shade(f.armor, 0.35))); hg.addColorStop(1, C(shade(f.armor, -0.2)));
+      g.fillStyle = hg; poly(g, [[-4.6, -34], [3.8, -34], [6.6, -28], [3.4, -22.6], [-4.6, -22.6], [-5.8, -28]]); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 0.9; g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.moveTo(-5.4, -28.2); g.lineTo(6.2, -28.2); g.stroke();
+      g.strokeStyle = C(f.armorD); g.lineWidth = 1; g.beginPath(); g.moveTo(-3, -34); g.lineTo(-5.6, -38.6); g.stroke();
+      g.fillStyle = f.color; g.fillRect(-6.2, -39.4, 1.4, 1.4);
+      g.fillStyle = '#000'; ell(g, 3.2, -28.6, 2.6, 2.6); g.fill();
+      g.fillStyle = f.color; ell(g, 3.4, -28.6, 1.8, 1.8); g.fill(); g.fillStyle = '#fff'; ell(g, 3.8, -29, 0.6, 0.6); g.fill();
+      glow(g, 3.4, -28.6, 9, f.color, 1);
     } else {
-      g.fillStyle = C(shade(f.armor, -0.1));
-      for (const p of [[[-3.5, -31], [-8.5, -38], [-1.5, -32]], [[2, -32], [5.5, -38.5], [5, -30.5]]]) { poly(g, p); g.fill(); }
-      g.fillStyle = C(f.armor); ell(g, 0, -27, 5.8, 5.6); g.fill(); g.stroke();
-      g.fillStyle = f.color; g.fillRect(0.5, -28, 5.5, 1.7);
-      glow(g, 3.5, -27, 7, f.color, 0.9);
+      g.fillStyle = C(shade(f.armor, -0.15));
+      for (const p of [[[-3.5, -31], [-9, -39], [-1.5, -32.5]], [[2, -32.6], [6, -40], [5.4, -30.6]]]) { poly(g, p); g.fill(); }
+      g.fillStyle = C('#d8cfc0'); poly(g, [[-9, -39], [-7.4, -36.4], [-8.2, -36.6]]); g.fill();
+      const hg = g.createRadialGradient(-2, -30, 1, 0, -27, 7.5);
+      hg.addColorStop(0, C(shade(f.armor, 0.3))); hg.addColorStop(1, C(shade(f.armor, -0.25)));
+      g.fillStyle = hg; ell(g, 0, -27.6, 5.9, 5.8); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 0.9; g.stroke();
+      g.fillStyle = C('#1c1412'); poly(g, [[0, -27], [6.2, -27.4], [5.4, -22.6], [1, -22.6]]); g.fill(); // jaw guard
+      g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 0.6; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(1.6 + i * 1.4, -26.6); g.lineTo(1.6 + i * 1.4, -23.4); g.stroke(); }
+      g.fillStyle = f.color; g.fillRect(0.8, -29.6, 5.4, 1.6);
+      glow(g, 3.6, -28.8, 7, f.color, 0.9);
     }
     // weapon
-    g.save(); g.translate(3, -15.5); g.rotate(la);
+    g.save(); g.translate(px, py); g.rotate(la); g.translate(-recoil, 0);
     let tip = 17;
+    const gun = '#25292e', gunD = '#16181b', gunL = '#3c4249';
     if (cls === 'heavy') {
-      g.fillStyle = C('#3a3f46'); rr(g, -7, -3.8, 24, 7.6, 2.2); g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.stroke();
-      g.fillStyle = C(f.color); g.fillRect(6, -3.8, 3, 7.6);
-      g.fillStyle = '#121417'; g.fillRect(16, -4.3, 3, 8.6); tip = 19;
+      g.fillStyle = C(gunL); rr(g, -8, -4, 26, 8, 2.2); g.fill(); g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 0.9; g.stroke();
+      g.fillStyle = C(gunD); g.fillRect(-8, 1, 26, 3); g.fillStyle = C(f.color); g.fillRect(5, -4, 3, 8);
+      g.fillStyle = '#0b0c0e'; g.fillRect(17, -4.6, 3.4, 9.2); g.fillStyle = C(gun); g.fillRect(2, 4, 4, 4);
+      g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(-7, -3.6, 20, 1); tip = 20;
     } else if (cls === 'sniper') {
-      g.fillStyle = C('#272b30'); g.fillRect(-3, -1.4, 27, 2.8);
-      g.fillStyle = C('#1a1d21'); rr(g, 3, -4.6, 9, 2.6, 1); g.fill();
-      g.fillStyle = f.light; g.fillRect(11, -4.2, 1.2, 1.8); tip = 24;
+      g.fillStyle = C(gun); poly(g, [[-6, -1.2], [2, -1.6], [2, 1.6], [-6, 2.6]]); g.fill();
+      g.fillStyle = C(gunD); g.fillRect(2, -1.3, 25, 2.6); g.fillRect(24, -1.9, 4, 3.8);
+      g.fillStyle = C(gunL); rr(g, 4, -5, 10, 2.8, 1.2); g.fill(); g.fillStyle = f.light; g.fillRect(13, -4.6, 1.2, 2);
+      g.strokeStyle = C(gunD); g.lineWidth = 0.8; g.beginPath(); g.moveTo(18, 1.3); g.lineTo(16, 5); g.moveTo(18, 1.3); g.lineTo(20, 5); g.stroke();
+      tip = 28;
     } else if (cls === 'medic') {
-      g.fillStyle = C('#2b3036'); g.fillRect(-2, -1.7, 11, 3.4); g.fillStyle = '#3dff8a'; g.fillRect(4, -2.4, 2, 1); tip = 9;
+      g.fillStyle = C(gun); rr(g, -2, -1.8, 11, 3.6, 1); g.fill(); g.fillStyle = C(gunD); g.fillRect(2, 1.8, 2.4, 3.6);
+      g.fillStyle = '#3dff8a'; g.fillRect(4, -2.6, 2.4, 1); tip = 9;
     } else {
-      g.fillStyle = C('#2b3036'); g.fillRect(-3, -1.9, 15, 3.8);
-      g.fillStyle = C('#1b1f23'); g.fillRect(12, -1.1, 5, 2.2); g.fillRect(2, -3.2, 6, 1.3);
-      g.fillStyle = C(f.color); g.fillRect(-1, -1.9, 2.6, 3.8);
+      g.fillStyle = C(gun); poly(g, [[-5, -1], [1, -2], [1, 2], [-5, 3]]); g.fill();          // stock
+      g.fillStyle = C(gunL); g.fillRect(1, -2.2, 11, 4.2);                                   // receiver
+      g.fillStyle = C(gunD); g.fillRect(12, -1.2, 6, 2.2); g.fillRect(5, 2, 2.6, 4.2);       // barrel, magazine
+      g.fillStyle = C(gunD); g.fillRect(3, -3.6, 5, 1.4); g.fillStyle = f.light; g.fillRect(7.2, -3.5, 0.8, 1.2); // sight
+      g.fillStyle = C(f.color); g.fillRect(1, -2.2, 2.2, 4.2);
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(1, -2.2, 11, 0.8);
+      tip = 18;
     }
-    if (f.key === 'cobalt') { g.fillStyle = rgba(f.color, 0.9); g.fillRect(0, -0.5, tip - 3, 1); }
-    if (o.muzzle > 0) { glow(g, tip + 3, 0, 12 + o.muzzle * 8, f.key === 'cobalt' ? f.color : '#ffcf6a', o.muzzle); g.fillStyle = '#fff6d0'; poly(g, [[tip, -2], [tip + 9 * o.muzzle + 3, 0], [tip, 2]]); g.fill(); }
+    if (f.key === 'cobalt') { g.fillStyle = rgba(f.color, 0.9); g.fillRect(1, -0.4, tip - 4, 0.9); glow(g, tip - 2, 0, 5, f.color, 0.6); }
+    if (o.muzzle > 0) {
+      const mc = f.key === 'cobalt' ? f.color : '#ffcf6a';
+      glow(g, tip + 3, 0, 14 + o.muzzle * 10, mc, o.muzzle);
+      g.fillStyle = '#fff6d0'; poly(g, [[tip, -2.2], [tip + 10 * o.muzzle + 3, 0], [tip, 2.2]]); g.fill();
+      g.fillStyle = rgba(mc, 0.8); poly(g, [[tip + 1, -0.6], [tip + 4, -4.5 * o.muzzle], [tip + 3, 0], [tip + 4, 4.5 * o.muzzle], [tip + 1, 0.6]]); g.fill();
+    }
     g.restore();
-    // front shoulder pad (covers the weapon grip)
-    g.fillStyle = C(f.color); ell(g, 4, -18.5, 4.3, 4); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1; g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.25)'; ell(g, 3, -20, 2, 1.2); g.fill();
-    if (cls === 'medic') { g.fillStyle = '#ffffff'; g.fillRect(3.2, -20.6, 1.6, 4.2); g.fillRect(1.9, -19.3, 4.2, 1.6); }
+    // front arm: shoulder → elbow → grip
+    const ex = (4 + grip[0]) / 2 - 1.5, ey = (-19 + grip[1]) / 2 + 2.5;
+    g.strokeStyle = C('#0d0e10'); g.lineWidth = 4.6; g.beginPath(); g.moveTo(4, -19); g.lineTo(ex, ey); g.lineTo(...grip); g.stroke();
+    g.strokeStyle = C(f.armorD); g.lineWidth = 3; g.stroke();
+    g.fillStyle = C(f.armor); ell(g, ex, ey, 1.7, 1.7); g.fill();
+    g.fillStyle = C('#15171a'); ell(g, grip[0], grip[1], 1.6, 1.6); g.fill();
+    // front shoulder pad
+    const sg = g.createLinearGradient(1, -23, 7, -15);
+    sg.addColorStop(0, C(shade(f.color, 0.25))); sg.addColorStop(1, C(shade(f.color, -0.3)));
+    g.fillStyle = sg; poly(g, [[0.2, -21.5], [3, -23.4], [7.6, -22], [8.4, -17.6], [5, -16], [0.6, -17.4]]); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 0.9; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.3)'; g.fillRect(2.4, -22.4, 3.6, 0.9);
+    if (cls === 'medic') { g.fillStyle = '#ffffff'; g.fillRect(3.4, -21.2, 1.6, 4.2); g.fillRect(2.1, -19.9, 4.2, 1.6); }
+    if (cls === 'heavy') { g.fillStyle = C(armorDD); g.fillRect(1, -18.2, 7, 1.2); }
     g.restore();
-    // personal shield bubble
     if (o.shield > 0) {
       const R = 17 * s * k;
       g.save(); g.globalCompositeOperation = 'lighter';
@@ -240,6 +310,144 @@ window.BB = window.BB || {};
       g.restore();
     }
     if (o.stim > 0) glow(g, x, y - 14 * s, 22 * s, '#ff3030', 0.35 * o.stim);
+  }
+
+  // ---------------- vehicles: shared oblique-box helper ----------------
+  // draws a ground-plane polygon with height: side walls (dark) then the lit top, rotated to a heading
+  function slab(g, pts, h, heading, top, side, edge) {
+    const cs = Math.cos(heading), sn = Math.sin(heading);
+    const P = pts.map(([u, v]) => [u * cs - v * sn, (u * sn + v * cs) * TILT]);
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length];
+      if (b[0] - a[0] >= 0) continue;
+      g.fillStyle = side; poly(g, [a, b, [b[0], b[1] + h], [a[0], a[1] + h]]); g.fill();
+    }
+    g.fillStyle = top; poly(g, P.map(([a, b]) => [a, b])); g.fill();
+    if (edge) { g.strokeStyle = edge; g.lineWidth = 1; g.stroke(); }
+    return P;
+  }
+
+  // ---------------- tank (each faction has its own chassis) ----------------
+  function tank(g, x, y, s, fi, o = {}) {
+    const f = F[fi], fl = o.flash || 0, C = c => fl > 0 ? mix(c, '#ffffff', Math.min(1, fl)) : c;
+    const hd = o.heading || 0, am = o.aimW != null ? o.aimW : hd, t = o.t || 0;
+    const hover = f.key === 'cobalt', lift = hover ? 8 + Math.sin(t * 3) * 1.5 : 0;
+    g.save(); g.translate(x, y); g.scale(s, s);
+    if (o.alpha != null) g.globalAlpha *= o.alpha;
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.save(); g.translate(6, 2); g.scale(1, TILT); g.rotate(hd); rr(g, -40, -24, 80, 48, 10); g.restore(); g.fill();
+    if (hover) { g.save(); g.scale(1, TILT); g.rotate(hd); for (const v of [-14, 14]) glow(g, 0, v, 30, f.color, 0.5 + 0.2 * Math.sin(t * 9)); g.restore(); }
+    g.translate(0, -lift - 10);
+    // tracks / skirts
+    if (!hover) {
+      for (const v of [-19, 19]) {
+        const P = slab(g, [[-38, v - 7], [38, v - 7], [42, v], [38, v + 7], [-38, v + 7], [-42, v]], 10, hd, C('#1d1e20'), C('#101113'));
+        const tr = (o.dist || 0) % 8, cs = Math.cos(hd), sn = Math.sin(hd);
+        g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1;
+        for (let u = -36 + tr; u < 38; u += 8) { g.beginPath(); g.moveTo(u * cs - (v - 6) * sn, (u * sn + (v - 6) * cs) * TILT); g.lineTo(u * cs - (v + 6) * sn, (u * sn + (v + 6) * cs) * TILT); g.stroke(); }
+      }
+    }
+    // hull
+    const hull = f.key === 'helios' ? [[-36, -15], [30, -15], [40, -6], [40, 6], [30, 15], [-36, 15], [-40, 8], [-40, -8]]
+      : f.key === 'cobalt' ? [[-34, -18], [20, -14], [44, 0], [20, 14], [-34, 18], [-40, 0]]
+      : [[-38, -16], [26, -18], [44, -4], [44, 4], [26, 18], [-38, 16], [-44, 0]];
+    g.translate(0, -8);
+    slab(g, hull, 12, hd, C(shade(f.armor, 0.1)), C(f.armorD), 'rgba(0,0,0,0.6)');
+    slab(g, [[-30, -11], [-10, -11], [-10, 11], [-30, 11]], 0, hd, C(shade(f.armorD, -0.1)));
+    // stripes and lights
+    const cs = Math.cos(hd), sn = Math.sin(hd), Pt = (u, v) => [u * cs - v * sn, (u * sn + v * cs) * TILT];
+    g.fillStyle = C(f.color); poly(g, [Pt(10, -15), Pt(16, -15), Pt(16, 15), Pt(10, 15)]); g.fill();
+    for (const v of [-10, 10]) { const p = Pt(39, v); g.fillStyle = f.light; ell(g, p[0], p[1], 2, 1.5); g.fill(); glow(g, p[0], p[1], 9, f.light, 0.8); }
+    if (f.key === 'ashen') for (let i = 0; i < 4; i++) { const p = Pt(-30 + i * 16, -17); g.fillStyle = C('#d8cfc0'); poly(g, [[p[0] - 2, p[1]], [p[0], p[1] - 8], [p[0] + 2, p[1]]]); g.fill(); }
+    // turret
+    g.translate(0, -10);
+    const ta = am;
+    slab(g, f.key === 'cobalt' ? [[-14, -12], [12, -10], [16, 0], [12, 10], [-14, 12]] : [[-16, -13], [12, -13], [17, -5], [17, 5], [12, 13], [-16, 13]], 9, ta, C(shade(f.armor, 0.2)), C(shade(f.armorD, 0.1)), 'rgba(0,0,0,0.6)');
+    const tc = Math.cos(ta), ts = Math.sin(ta), Q = (u, v) => [u * tc - v * ts, (u * ts + v * tc) * TILT];
+    const rec = (o.muzzle || 0) * 5;
+    g.strokeStyle = C('#0e0f11'); g.lineWidth = 6.5; g.beginPath(); g.moveTo(...Q(12, 0)); g.lineTo(...Q(46 - rec, 0)); g.stroke();
+    g.strokeStyle = C('#3a3f46'); g.lineWidth = 4; g.stroke();
+    g.fillStyle = C('#0b0c0e'); const m = Q(46 - rec, 0); ell(g, m[0], m[1], 3.6, 3); g.fill();
+    if (f.key === 'cobalt') { g.strokeStyle = rgba(f.color, 0.8); g.lineWidth = 1.2; g.beginPath(); g.moveTo(...Q(14, 0)); g.lineTo(...Q(44 - rec, 0)); g.stroke(); }
+    const hatch = Q(-5, 0); g.fillStyle = C(shade(f.armorD, -0.2)); ell(g, hatch[0], hatch[1], 4.5, 3.4); g.fill();
+    g.fillStyle = f.light; const sen = Q(4, -8); ell(g, sen[0], sen[1], 1.6, 1.2); g.fill();
+    if (o.muzzle > 0) { glow(g, m[0] + tc * 8, m[1] + ts * 8 * TILT, 34 * o.muzzle + 12, '#ffcf6a', o.muzzle); }
+    g.restore();
+  }
+
+  // ---------------- gunship (flies; z = altitude in px) ----------------
+  function gunship(g, x, y, z, s, fi, o = {}) {
+    const f = F[fi], fl = o.flash || 0, C = c => fl > 0 ? mix(c, '#ffffff', Math.min(1, fl)) : c;
+    const hd = o.heading || 0, t = o.t || 0, bank = o.bank || 0;
+    g.save(); g.translate(x, y); g.scale(s, s);
+    if (o.alpha != null) g.globalAlpha *= o.alpha;
+    // ground shadow
+    g.save(); g.translate(z * 0.25, 0); g.scale(1, TILT); g.rotate(hd); g.fillStyle = 'rgba(0,0,0,0.28)';
+    poly(g, [[46, 0], [10, -10], [-6, -38], [-18, -38], [-14, -10], [-40, -6], [-40, 6], [-14, 10], [-18, 38], [-6, 38], [10, 10]]); g.fill(); g.restore();
+    g.translate(0, -z);
+    const cs = Math.cos(hd), sn = Math.sin(hd), Pt = (u, v) => [u * cs - v * sn, (u * sn + v * cs) * TILT];
+    // engines
+    for (const v of [-30, 30]) { const p = Pt(-14, v); glow(g, p[0], p[1] + 8, 22, f.color, 0.6 + 0.3 * Math.sin(t * 20 + v)); }
+    // wings, then body
+    slab(g, [[10, -9], [-6, -40], [-20, -40], [-14, -9]], 4, hd, C(shade(f.armor, -0.05)), C(f.armorD), 'rgba(0,0,0,0.6)');
+    slab(g, [[10, 9], [-6, 40], [-20, 40], [-14, 9]], 4, hd, C(shade(f.armor, -0.1)), C(f.armorD), 'rgba(0,0,0,0.6)');
+    for (const v of [-32, 32]) slab(g, [[-4, v - 6], [-26, v - 6], [-26, v + 6], [-4, v + 6]], 8, hd, C(f.armorD), C(shade(f.armorD, -0.3)));
+    slab(g, [[50, 0], [32, -9], [-36, -8], [-46, 0], [-36, 8], [32, 9]], 10, hd, C(shade(f.armor, 0.15)), C(f.armorD), 'rgba(0,0,0,0.6)');
+    g.fillStyle = f.light; poly(g, [Pt(44, 0), Pt(30, -5), Pt(22, 0), Pt(30, 5)]); g.fill(); glow(g, ...Pt(34, 0), 14, f.color, 0.8);
+    g.fillStyle = C(f.color); poly(g, [Pt(-8, -8), Pt(-2, -8), Pt(-2, 8), Pt(-8, 8)]); g.fill();
+    const bl = Math.floor(t * 2) % 2; g.fillStyle = bl ? '#ff4040' : '#401010'; const wt = Pt(-12, -40); g.fillRect(wt[0] - 1.5, wt[1] - 1.5, 3, 3);
+    g.fillStyle = bl ? '#40ff60' : '#103010'; const wt2 = Pt(-12, 40); g.fillRect(wt2[0] - 1.5, wt2[1] - 1.5, 3, 3);
+    if (o.muzzle > 0) glow(g, ...Pt(52, 0), 26 * o.muzzle + 8, '#ffcf6a', o.muzzle);
+    g.restore();
+  }
+
+  // ---------------- facility structures ----------------
+  function building(g, b, x, y, col, t) {
+    const lit = col || NEUTRAL;
+    g.save();
+    if (b.type === 'bunker') {
+      g.fillStyle = 'rgba(0,0,0,0.4)'; ell(g, x + 10, y + 4, 54, 20); g.fill();
+      box(g, x, y + 16, 90, 56, 28, '#3a3f45', '#4b5158', c => c);
+      g.fillStyle = '#121417'; for (let i = 0; i < 4; i++) g.fillRect(x - 36 + i * 20, y - 2, 12, 4);
+      for (let i = 0; i < 4; i++) { g.fillStyle = rgba(lit, 0.85); g.fillRect(x - 35 + i * 20, y - 1.4, 10, 2); }
+      g.fillStyle = '#2a2e33'; g.fillRect(x - 30, y - 30, 16, 6); g.fillRect(x + 10, y - 30, 22, 6);
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(x - 45, y - 28 - 56 * TILT, 90, 3);
+      g.fillStyle = rgba(lit, 0.9); g.fillRect(x - 45, y + 13, 90, 3);
+    } else if (b.type === 'tower') {
+      g.fillStyle = 'rgba(0,0,0,0.4)'; ell(g, x + 30, y + 4, 30, 10); g.fill();
+      box(g, x, y + 10, 34, 30, 18, '#33383e', '#454b52', c => c);
+      g.strokeStyle = '#2a2e33'; g.lineWidth = 2.4;
+      const top = y - 120;
+      g.beginPath(); g.moveTo(x - 10, y - 8); g.lineTo(x - 3, top); g.moveTo(x + 10, y - 8); g.lineTo(x + 3, top); g.stroke();
+      g.lineWidth = 1;
+      for (let k = 0; k < 7; k++) { const yy = y - 8 - k * 16; g.beginPath(); g.moveTo(x - 10 + k, yy); g.lineTo(x + 10 - k - 1, yy - 16); g.moveTo(x + 10 - k, yy); g.lineTo(x - 10 + k + 1, yy - 16); g.stroke(); }
+      g.fillStyle = '#4b5158'; ell(g, x + 8, top + 18, 10 * Math.abs(Math.cos(t * 0.8 + b.seed)), 8); g.fill();
+      const on = Math.sin(t * 3 + b.seed) > 0;
+      g.fillStyle = on ? '#ff3b3b' : '#401010'; g.fillRect(x - 2, top - 4, 4, 4); if (on) glow(g, x, top - 2, 14, '#ff3030', 0.9);
+      g.fillStyle = rgba(lit, 0.9); g.fillRect(x - 17, y + 7, 34, 2);
+    } else if (b.type === 'gen') {
+      g.fillStyle = 'rgba(0,0,0,0.4)'; ell(g, x + 10, y + 4, 42, 16); g.fill();
+      const gr = g.createLinearGradient(x - 34, 0, x + 34, 0);
+      gr.addColorStop(0, '#565d65'); gr.addColorStop(0.4, '#3d434a'); gr.addColorStop(1, '#1d2024');
+      g.fillStyle = gr; g.fillRect(x - 34, y - 44, 68, 44); ell(g, x, y, 34, 34 * TILT); g.fill();
+      g.fillStyle = '#4b5158'; ell(g, x, y - 44, 34, 34 * TILT); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = '#121417'; ell(g, x, y - 44, 20, 20 * TILT); g.fill();
+      const p = 0.6 + 0.4 * Math.sin(t * 4 + b.seed);
+      g.fillStyle = rgba(lit, 0.9); ell(g, x, y - 44, 12 * p + 4, (12 * p + 4) * TILT); g.fill(); glow(g, x, y - 46, 40, lit, 0.7 * p);
+      g.fillStyle = rgba(lit, 0.85); for (let i = 0; i < 3; i++) g.fillRect(x - 30, y - 34 + i * 11, 60, 2);
+      g.strokeStyle = '#1c1f23'; g.lineWidth = 5; g.beginPath(); g.moveTo(x + 32, y - 14); g.bezierCurveTo(x + 52, y - 14, x + 52, y + 2, x + 66, y + 4); g.stroke();
+    } else {
+      g.fillStyle = 'rgba(0,0,0,0.4)'; ell(g, x + 10, y + 4, 50, 18); g.fill();
+      box(g, x, y + 14, 80, 48, 20, '#3d3a33', '#4f4a42', c => c);
+      const cr = rng(b.seed);
+      for (let i = 0; i < 5; i++) {
+        const cx = x - 32 + (i % 3) * 24 + cr() * 4, cy = y - 18 - Math.floor(i / 3) * 14, w = 18, h = 12;
+        g.fillStyle = ['#4a4232', '#3c4036', '#4d3a2a'][i % 3]; g.fillRect(cx, cy - h, w, h);
+        g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1; g.strokeRect(cx + 0.5, cy - h + 0.5, w - 1, h - 1);
+        g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(cx, cy - h, w, 2);
+      }
+      g.fillStyle = rgba(lit, 0.9); g.fillRect(x - 40, y + 11, 80, 3);
+    }
+    g.restore();
   }
 
   // ---------------- assault walker ----------------
@@ -550,5 +758,5 @@ window.BB = window.BB || {};
     g.restore();
   }
 
-  BB.wart = { mark, logo, F, VOID, VOIDL, NEUTRAL, TILT, FT, FU, TAU, rgba, mix, shade, rng, glow, rr, poly, ell, text, textW, panel, panelPath, emblem, unit, walker, hq, hqTurrets, HQ_BASE, rock, crystal, pylon, pod, capital, icon, chevrons, overlay };
+  BB.wart = { mark, logo, F, VOID, VOIDL, NEUTRAL, TILT, FT, FU, TAU, rgba, mix, shade, rng, glow, rr, poly, ell, text, textW, panel, panelPath, emblem, unit, walker, tank, gunship, building, slab, box, hq, hqTurrets, HQ_BASE, rock, crystal, pylon, pod, capital, icon, chevrons, overlay };
 })();

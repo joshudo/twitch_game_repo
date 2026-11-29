@@ -117,8 +117,8 @@
       const k = b.life / b.max, sx = SX(b.x), sy = SY(b.y), w = b.w * (0.4 + 0.6 * Math.sin(Math.min(1, (1 - k) * 4) * Math.PI / 2)) * Math.min(1, k * 3);
       const gr = g.createLinearGradient(sx - w, 0, sx + w, 0);
       gr.addColorStop(0, A.rgba(b.col, 0)); gr.addColorStop(0.5, A.rgba(b.col, 0.9)); gr.addColorStop(1, A.rgba(b.col, 0));
-      g.fillStyle = gr; g.fillRect(sx - w, 0, w * 2, sy);
-      g.fillStyle = `rgba(255,255,255,${0.9 * k})`; g.fillRect(sx - w * 0.18, 0, w * 0.36, sy);
+      g.fillStyle = gr; g.fillRect(sx - w, sy - 1600, w * 2, 1600);
+      g.fillStyle = `rgba(255,255,255,${0.9 * k})`; g.fillRect(sx - w * 0.18, sy - 1600, w * 0.36, 1600);
       A.glow(g, sx, sy, w * 3, b.col, k, TILT);
     }
     g.restore();

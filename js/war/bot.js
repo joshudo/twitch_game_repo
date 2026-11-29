@@ -44,7 +44,7 @@
       const parts = Object.keys(by).map(f => `${names(by[f], 6)} → ${F[f].short}`);
       const help = now() - lastHelp > 90;
       if (help) lastHelp = now();
-      say(`🎖️ Enlisted: ${parts.join(' · ')}` + (help ? ' · Vote orders with !push !hold !a !b !c · load abilities with !grenade !stim !shield · pick a class with !heavy !medic !sniper' : ''), 1);
+      say(`🎖️ Enlisted: ${parts.join(' · ')}` + (help ? ' · Vote orders with !push !hold, focus a base with its letter (!a !b …) · load abilities with !grenade !stim !shield · pick a class with !heavy !medic !sniper' : ''), 1);
       joins = []; joinTimer = null;
     }, 4000);
   });
@@ -64,11 +64,11 @@
   BB.events.on('w:hq', e => {
     if (level < 2 || now() - (lastHq[e.f] || -99) < 60) return;
     lastHq[e.f] = now();
-    say(`🚨 ${F[e.f].short} HQ is under attack! ${F[e.f].short} troopers: !hold to pull back and defend`, 1);
+    say(`🚨 ${F[e.f].short} WARPGATE is under attack! ${F[e.f].short} troopers: !hold to pull back and defend`, 1);
   });
   BB.events.on('w:end', r => {
     if (level < 1) return;
-    const why = r.reason === 'hq' ? `${F[r.fallen].short} HQ destroyed` : r.reason === 'score' ? 'score limit reached' : r.reason === 'time' ? 'time expired' : 'ceasefire';
+    const why = r.reason === 'hq' ? `${F[r.fallen].short} warpgate destroyed` : r.reason === 'score' ? 'score limit reached' : r.reason === 'territory' ? 'continent locked' : r.reason === 'time' ? 'time expired' : 'ceasefire';
     let msg = `🏆 ${F[r.winner].name} wins War #${r.war} (${why}) · ${r.scores.map((s, i) => `${F[i].short} ${s}`).join(' vs ')}`;
     if (r.mvp) msg += ` · Top gun: ${at(r.mvp.name)} (${r.mvp.war.kills} kills)`;
     if (r.capper) msg += ` · Objectives: ${at(r.capper.name)} (${r.capper.war.caps})`;
@@ -124,7 +124,7 @@
       say(`📡 ${G().state === 'war' ? 'Live' : 'Last war'}: ${sides()} · ${G().side.map(s => `${F[s.f].short} ${G().units.filter(u => u.f === s.f && u.owner && u.kind === 'inf').length} enlisted`).join(' · ')}`, 1, m.id);
     } else if (cmd === '!war' || cmd === '!howto' || cmd === '!voidfront') {
       if (!cool('howto', null, 30)) return;
-      say(`⚔️ VOIDFRONT: !join (or !join ${F.slice(0, BB.cfg.factions).map(f => f.key).join(' / ')}) and your trooper fights for that side. Vote orders: !push !hold, focus a point: !a !b !c. Load abilities: !grenade !stim !shield. Class: !heavy !medic !sniper. Support: ${money(cfg.tierPod)} drop pod · ${money(cfg.tierOrbital)} orbital strike · ${money(cfg.tierWalker)} walker · ${money(cfg.tierCapital)} capital barrage`, 1, m.id);
+      say(`⚔️ VOIDFRONT: !join (or !join ${F.slice(0, BB.cfg.factions).map(f => f.key).join(' / ')}) and your trooper fights for that side. Capture bases linked to your territory. Vote orders: !push !hold, focus a base by its letter (!a, !b, …). Load abilities: !grenade !stim !shield. Class: !heavy !medic !sniper. Support: ${money(cfg.tierPod)} drop pod · ${money(cfg.tierOrbital)} orbital strike · ${money(cfg.tierWalker)} walker · ${money(cfg.tierCapital)} capital barrage`, 1, m.id);
     }
   });
 })();

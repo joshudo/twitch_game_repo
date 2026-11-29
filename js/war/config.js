@@ -7,11 +7,16 @@ window.BB = window.BB || {};
     se_token: '',         // StreamElements JWT, for tips
     factions: 2,          // 2 or 3 factions at war
     briefing: 40,         // seconds of briefing (enlistment) before each war
-    warTime: 300,         // seconds a war lasts before the higher score wins
-    scoreLimit: 300,      // first faction to this score wins
+    warTime: 600,         // seconds a war lasts before the higher score wins
+    scoreLimit: 1000,     // first faction to this score wins
+    territoryWin: 0.85,    // holding this share of all facilities wins outright
+    tanks: 2,             // AI tanks each faction keeps in the field
+    air: 1,               // AI gunships each faction keeps in the air
+    camera: 'auto',       // auto = follow the biggest fight · overview = whole continent
+    seed: 0,              // 0 = a new continent every war; any other number = always that map
     debrief: 14,          // seconds on the results screen
     minPlayers: 1,        // viewers needed before the briefing countdown runs
-    fillBots: 14,         // every faction is topped up with AI troopers to at least this many
+    fillBots: 20,         // every faction is topped up with AI troopers to at least this many
     maxPlayers: 150,
     keepRoster: 15,       // minutes a viewer stays enlisted for the next war without typing !join again
     cmdCooldown: 0.5,

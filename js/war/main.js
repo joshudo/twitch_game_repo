@@ -80,11 +80,11 @@
   // ---------------- loop ----------------
   const STEP = 1 / 60;
   let acc = 0, lastT = performance.now();
-  BB.step = n => { for (let i = 0; i < n; i++) { G.update(STEP); fx.update(STEP); } BB.wrender(g); }; // for tests
+  BB.step = n => { for (let i = 0; i < n; i++) { G.update(STEP); fx.update(STEP); BB.cam.update(STEP); } BB.wrender(g); }; // for tests
   function frame(now) {
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     acc += dt;
-    while (acc >= STEP) { G.update(STEP); fx.update(STEP); acc -= STEP; }
+    while (acc >= STEP) { G.update(STEP); fx.update(STEP); BB.cam.update(STEP); acc -= STEP; }
     BB.wsfx.setDrone(G.state === 'war' ? 1 : 0.4);
     BB.wrender(g);
     requestAnimationFrame(frame);

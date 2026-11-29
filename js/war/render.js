@@ -1,16 +1,23 @@
-// VOIDFRONT renderer: battlefield (depth-sorted), lighting, overhead labels and the tactical HUD.
+// VOIDFRONT renderer: camera-driven continent view (depth-sorted, culled), lighting, overhead labels and the tactical HUD.
 (function () {
-  const A = BB.wart, W = BB.world, fx = BB.wfx, G = BB.war, F = A.F, cfg = BB.cfg, TAU = Math.PI * 2;
+  const A = BB.wart, W = BB.world, fx = BB.wfx, G = BB.war, F = A.F, cfg = BB.cfg, cam = BB.cam, TAU = Math.PI * 2;
   const SX = W.SX, SY = W.SY, TILT = W.TILT, FT = A.FT, FU = A.FU;
   const WCOL = ['#ffc46a', '#5fe8ff', '#ff7a5a'];
-  const VW = 1920, VH = 1080, US = 1.32; // unit draw scale
+  const VW = 1920, VH = 1080, US = 1.32; // unit draw scale in pixel space
+  const VEH = { tank: 1, air: 1, walker: 1 };
 
-  const ground = document.createElement('canvas'); ground.width = VW; ground.height = VH;
-  let seed = 1;
-  function regen() { W.paintGround(ground, G.layout, G.nf, 900 + seed++); fx.ground = ground; }
+  const ground = document.createElement('canvas');
+  const mini = document.createElement('canvas'); mini.width = 420; mini.height = Math.round(420 * (W.WH * TILT) / W.WW);
+  function regen() {
+    W.paintGround(ground, G.cont); fx.ground = ground;
+    const m = mini.getContext('2d');
+    m.drawImage(ground, 0, W.TOP, W.PW, W.WH * TILT, 0, 0, mini.width, mini.height);
+    m.fillStyle = 'rgba(0,10,20,0.35)'; m.fillRect(0, 0, mini.width, mini.height);
+    for (const r of G.rocks) { m.fillStyle = '#3d3934'; A.ell(m, r.x / W.WW * mini.width, r.y / W.WH * mini.height, r.r / W.WW * mini.width + 1, r.r / W.WH * mini.height + 1); m.fill(); }
+  }
   G.onReset = regen; regen();
 
-  const mm = (s, x) => { const v = Math.max(0, Math.ceil(s)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
+  const mm = s => { const v = Math.max(0, Math.ceil(s)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`; };
   const GLYPHS = '#%&/\\<>01ABCDEFXZ=+';
   function decode(s, k, t) {
     const n = Math.floor(s.length * Math.min(1, k));
@@ -18,20 +25,35 @@
     for (let i = n; i < s.length; i++) o += s[i] === ' ' ? ' ' : GLYPHS[(Math.floor(t * 30) + i * 7) % GLYPHS.length];
     return o;
   }
+  const scr = (wx, wy, z = 0) => cam.toScreen(SX(wx), SY(wy) - z);
 
-  // ---------------- world ----------------
+  // ---------------- world layer (pixel space, under the camera transform) ----------------
+  function drawLattice(g) {
+    g.save(); g.lineCap = 'round';
+    for (const [i, j] of G.cont.links) {
+      const a = G.nodes[i], b = G.nodes[j], d = Math.hypot(b.x - a.x, b.y - a.y);
+      // stop the line at the edge of each base so it never cuts across the plating
+      const ta = (a.gate >= 0 ? 280 : 170) / d, tb = 1 - (b.gate >= 0 ? 280 : 170) / d;
+      if (tb <= ta) continue;
+      const x1 = SX(a.x + (b.x - a.x) * ta), y1 = SY(a.y + (b.y - a.y) * ta), x2 = SX(a.x + (b.x - a.x) * tb), y2 = SY(a.y + (b.y - a.y) * tb);
+      const oa = a.owner, ob = b.owner;
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2);
+      if (oa >= 0 && oa === ob) { g.strokeStyle = A.rgba(F[oa].color, 0.16); g.lineWidth = 4; g.setLineDash([]); g.stroke(); }
+      else if (oa >= 0 || ob >= 0) {
+        // a front line: one end held, the other open or enemy
+        g.strokeStyle = 'rgba(255,230,180,0.5)'; g.lineWidth = 3; g.setLineDash([16, 14]); g.lineDashOffset = -G.t * 40; g.stroke();
+      } else { g.strokeStyle = 'rgba(160,170,180,0.15)'; g.lineWidth = 2; g.setLineDash([6, 10]); g.stroke(); }
+    }
+    g.setLineDash([]); g.restore();
+  }
   function drawPointRings(g) {
     for (const p of G.points) {
       const x = SX(p.x), y = SY(p.y), rx = G.POINT_R, ry = G.POINT_R * TILT;
       const own = p.owner >= 0 ? F[p.owner].color : A.NEUTRAL;
-      g.save();
-      g.globalCompositeOperation = 'lighter';
+      g.save(); g.globalCompositeOperation = 'lighter';
       g.fillStyle = A.rgba(own, p.owner >= 0 ? 0.07 : 0.03); A.ell(g, x, y, rx, ry); g.fill();
       g.strokeStyle = A.rgba(own, 0.45); g.lineWidth = 2; g.setLineDash([10, 8]); g.lineDashOffset = -G.t * 20; A.ell(g, x, y, rx, ry); g.stroke(); g.setLineDash([]);
-      if (p.capF >= 0 && p.prog > 0 && p.prog < 1) {
-        g.strokeStyle = A.rgba(F[p.capF].color, 0.95); g.lineWidth = 5;
-        g.beginPath(); g.ellipse(x, y, rx + 6, ry + 4, 0, -Math.PI / 2, -Math.PI / 2 + p.prog * TAU); g.stroke();
-      }
+      if (p.capF >= 0 && p.prog > 0 && p.prog < 1) { g.strokeStyle = A.rgba(F[p.capF].color, 0.95); g.lineWidth = 5; g.beginPath(); g.ellipse(x, y, rx + 6, ry + 4, 0, -Math.PI / 2, -Math.PI / 2 + p.prog * TAU); g.stroke(); }
       if (p.contested) { g.strokeStyle = `rgba(255,255,255,${0.35 + 0.35 * Math.sin(G.t * 12)})`; g.lineWidth = 3; A.ell(g, x, y, rx + 10, ry + 7); g.stroke(); }
       g.restore();
     }
@@ -45,50 +67,59 @@
       g.strokeStyle = A.rgba('#ff4040', 0.5 + 0.4 * blink); g.lineWidth = 2.5; A.ell(g, x, y, rad, rad * TILT); g.stroke();
       g.strokeStyle = A.rgba(col, 0.8); g.lineWidth = 2;
       for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + G.t * 2; g.beginPath(); g.ellipse(x, y, rad * 0.7, rad * 0.7 * TILT, 0, a, a + 0.9); g.stroke(); }
-      if (s.big) {
-        g.setLineDash([6, 10]); g.strokeStyle = A.rgba('#ff5050', 0.6 * blink); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
-        A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + rad * TILT + 18, 15, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 });
-      }
+      if (s.big) { g.setLineDash([6, 10]); g.strokeStyle = A.rgba('#ff5050', 0.6 * blink); g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - 900); g.lineTo(x, y); g.stroke(); g.setLineDash([]); }
       g.restore();
     }
-    for (const b of G.barrages) { const sx = -700 + (b.t / b.dur) * (VW + 1400); g.fillStyle = 'rgba(0,0,0,0.22)'; A.ell(g, sx + 60, SY(700), 520, 90); g.fill(); }
+    for (const b of G.barrages) { const k = b.t / b.dur, sx = cam.x - VW / cam.z + k * (2 * VW / cam.z); g.fillStyle = 'rgba(0,0,0,0.22)'; A.ell(g, sx, cam.y, 600, 110); g.fill(); }
   }
-
+  function drawCorpses(g, v) {
+    const list = G.corpses;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const c = list[i], age = G.t - c.t;
+      if (age > 30 || age < 0) { list.splice(i, 1); continue; }
+      const x = SX(c.x), y = SY(c.y);
+      if (x < v.x0 || x > v.x1 || y < v.y0 || y > v.y1) continue;
+      A.unit(g, x, y, US, c.f, c.cls, { aim: c.aim, fall: Math.min(1, age / 0.5), alpha: Math.min(1, (30 - age) / 6) * 0.9 });
+    }
+  }
   function drawUnit(g, u) {
-    const x = SX(u.x), y = SY(u.y), s = W.depth(u.y) * US;
-    if (!u.alive) {
-      if (u.inPod) return;
-      const k = Math.min(1, u.deadT / 0.5), fade = u.deadT > 1.6 ? Math.max(0, 1 - (u.deadT - 1.6) / 0.8) : 1;
-      if (fade <= 0) return;
-      if (u.kind === 'walker') return;
-      A.unit(g, x, y, s, u.f, u.cls, { aim: u.aim, fall: k, alpha: fade, flash: 0 });
-      return;
-    }
-    if (u.owner && u.kind === 'inf') { // selection ring under viewers' troopers
-      g.strokeStyle = A.rgba(F[u.f].color, 0.75); g.lineWidth = 1.5; A.ell(g, x, y, 15 * s, 6 * s); g.stroke();
-    }
+    const x = SX(u.x), y = SY(u.y);
+    if (!u.alive || u.inPod) return;
+    if (u.owner && u.kind === 'inf') { g.strokeStyle = A.rgba(F[u.f].color, 0.75); g.lineWidth = 1.5; A.ell(g, x, y, 15 * US, 6 * US); g.stroke(); }
     if (u.kind === 'walker') {
-      g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 44 * s, 15 * s); g.stroke();
-      A.walker(g, x, y, s * 1.05, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
-    } else A.unit(g, x, y, s, u.f, u.cls, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, shield: u.shieldHp > 0 ? Math.min(1, u.shieldHp / 40) : 0, stim: u.stimT > 0 ? 1 : 0, t: G.t });
+      g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 44 * US, 15 * US); g.stroke();
+      A.walker(g, x, y, US * 1.05, u.f, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, t: G.t });
+    } else if (u.kind === 'tank') {
+      A.tank(g, x, y, US * 0.85, u.f, { heading: u.heading, aimW: u.waim, flash: u.flash, muzzle: u.muzzle, t: G.t, dist: u.dist });
+    } else A.unit(g, x, y, US, u.f, u.cls, { aim: u.aim, walk: u.walk, moving: u.moving, flash: u.flash, muzzle: u.muzzle, shield: u.shieldHp > 0 ? Math.min(1, u.shieldHp / 40) : 0, stim: u.stimT > 0 ? 1 : 0, t: G.t });
   }
 
   function drawWorld(g) {
-    g.drawImage(ground, 0, 0);
+    const v = cam.view(220);
+    const sx = Math.max(0, v.x0), sy = Math.max(0, v.y0), sw = Math.min(W.PW, v.x1) - sx, sh = Math.min(W.PH, v.y1) - sy;
+    if (sw > 0 && sh > 0) g.drawImage(ground, sx, sy, sw, sh, sx, sy, sw, sh);
+    drawLattice(g);
     drawPointRings(g);
     drawStrikeMarks(g);
+    drawCorpses(g, v);
+    const inView = (x, y, m = 0) => x > v.x0 - m && x < v.x1 + m && y > v.y0 - m && y < v.y1 + m;
     const list = [];
-    for (const r of G.rocks) list.push([SY(r.y) + r.r * TILT * 0.4, 'rock', r]);
-    for (const s of G.side) list.push([SY(s.hq.y) + 30, 'hq', s.hq]);
-    for (const p of G.points) list.push([SY(p.y), 'pylon', p]);
-    for (const u of G.units) list.push([SY(u.y), 'unit', u]);
-    for (const p of G.pods) list.push([SY(p.y) + 1, 'pod', p]);
+    for (const r of G.rocks) if (inView(SX(r.x), SY(r.y), r.r)) list.push([SY(r.y) + r.r * TILT * 0.4, 'rock', r]);
+    for (const s of G.side) if (inView(SX(s.hq.x), SY(s.hq.y), 300)) list.push([SY(s.hq.y) + 30, 'hq', s.hq]);
+    for (const p of G.points) {
+      if (!inView(SX(p.x), SY(p.y), 300)) continue;
+      list.push([SY(p.y), 'pylon', p]);
+      for (const b of p.buildings) list.push([SY(b.y) + 8, 'bld', b, p]);
+    }
+    for (const u of G.units) if (u.kind !== 'air' && inView(SX(u.x), SY(u.y), 80)) list.push([SY(u.y), 'unit', u]);
+    for (const p of G.pods) if (inView(SX(p.x), SY(p.y), 80)) list.push([SY(p.y) + 1, 'pod', p]);
     list.sort((a, b) => a[0] - b[0]);
-    for (const [, kind, o] of list) {
+    for (const [, kind, o, p] of list) {
       if (kind === 'unit') drawUnit(g, o);
       else if (kind === 'rock') A.rock(g, o, G.t);
+      else if (kind === 'bld') A.building(g, o, SX(o.x), SY(o.y), p.owner >= 0 ? F[p.owner].color : null, G.t);
       else if (kind === 'hq') {
-        if (!o.alive) { g.globalAlpha = 0.5; }
+        if (!o.alive) g.globalAlpha = 0.5;
         A.hq(g, SX(o.x), SY(o.y), o.f, { t: G.t, hp: o.hp / o.max, turret: o.turret, tflash: o.tflash, flash: o.flash });
         g.globalAlpha = 1;
         if (o.hp < o.max * 0.5 && Math.random() < 0.3) fx.smoke(o.x + (Math.random() - 0.5) * 160, o.y, 60, 1, 14, 0.3);
@@ -96,15 +127,13 @@
       else if (kind === 'pod') A.pod(g, SX(o.x), SY(o.y), o.z, o.f, { open: o.open });
     }
     fx.drawSmoke(g);
-    // beams: sniper lasers, medic tethers, shells
     g.save(); g.globalCompositeOperation = 'lighter';
     for (const u of G.units) {
       if (!u.alive) continue;
       if (u.aimT > 0 && u.target) {
         const k = 1 - u.aimT / G.CLS.sniper.aim, x1 = SX(u.x), y1 = SY(u.y) - 16, x2 = SX(u.target.x), y2 = SY(u.target.y) - 14;
         g.strokeStyle = A.rgba(F[u.f].key === 'cobalt' ? '#6af0ff' : '#ff3030', 0.25 + 0.6 * k); g.lineWidth = 1 + k;
-        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-        A.glow(g, x2, y2, 8 + 6 * k, '#ff3030', 0.8);
+        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); A.glow(g, x2, y2, 8 + 6 * k, '#ff3030', 0.8);
       }
       if (u.healing && u.healTarget) {
         const x1 = SX(u.x), y1 = SY(u.y) - 16, x2 = SX(u.healTarget.x), y2 = SY(u.healTarget.y) - 16;
@@ -120,9 +149,11 @@
     }
     g.restore();
     fx.drawLight(g);
+    // aircraft fly above everything on the ground
+    for (const u of G.units) if (u.kind === 'air' && u.alive && inView(SX(u.x), SY(u.y), 200)) A.gunship(g, SX(u.x), SY(u.y), u.z, US * 0.8, u.f, { heading: u.heading, flash: u.flash, muzzle: u.muzzle, t: G.t, bank: u.bank });
   }
 
-  // ---------------- overhead labels ----------------
+  // ---------------- overhead labels (screen space, crisp at any zoom) ----------------
   function hpBar(g, x, y, w, frac, segs, hgt = 4) {
     g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(x - w / 2 - 1, y - 1, w + 2, hgt + 2);
     const col = frac > 0.6 ? '#3cff6a' : frac > 0.3 ? '#ffd23a' : '#ff3b3b';
@@ -130,34 +161,57 @@
     if (segs) { g.fillStyle = 'rgba(0,0,0,0.6)'; for (let i = 1; i < segs; i++) g.fillRect(x - w / 2 + (w * i) / segs - 0.5, y, 1, hgt); }
   }
   const pipCol = { grenade: '#ff9a3a', stim: '#ff4a4a', shield: '#5fe8ff' };
+  const onScreen = (x, y, m = 40) => x > -m && x < VW + m && y > -m && y < VH + m;
   function drawLabels(g) {
+    const z = cam.z, close = z > 0.72;
+    // facility names, capture state
+    for (const p of G.points) {
+      const [x, y] = scr(p.x, p.y, 120);
+      if (!onScreen(x, y, 100)) continue;
+      const col = p.owner >= 0 ? F[p.owner].color : '#a9b6c0';
+      const name = z > 0.5 ? `${p.letter} · ${p.name}` : p.letter;
+      const sz = z > 0.5 ? 14 : 13, w = A.textW(g, name, sz, { font: FT, weight: 800, spacing: 1 }) + 20;
+      g.fillStyle = 'rgba(6,10,14,0.8)'; g.fillRect(x - w / 2, y - 12, w, 22);
+      g.fillStyle = col; g.fillRect(x - w / 2, y - 12, 3, 22);
+      A.text(g, name, x, y, sz, '#eef6ff', { font: FT, weight: 800, spacing: 1 });
+      if (p.capF >= 0 && p.prog > 0 && p.prog < 1) { g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - w / 2, y + 10, w, 4); g.fillStyle = F[p.capF].color; g.fillRect(x - w / 2, y + 10, w * p.prog, 4); }
+      if (p.locked) A.text(g, 'LINK REQUIRED', x, y + 22, 11, '#ff9a7a', { font: FT, weight: 700, spacing: 1 });
+      else if (p.contested && z > 0.5) A.text(g, 'CONTESTED', x, y + 22, 11, Math.sin(G.t * 10) > 0 ? '#ffffff' : '#ffd27a', { font: FT, weight: 700, spacing: 2 });
+    }
+    for (const s of G.side) {
+      const [x, y] = scr(s.hq.x, s.hq.y, 210);
+      if (!onScreen(x, y, 120)) continue;
+      A.text(g, F[s.f].short + ' WARPGATE', x, y - 12, 13, F[s.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
+      hpBar(g, x, y, 150, s.hq.hp / s.hq.max, 20, 5);
+    }
+    if (!close) return;
     const radios = [];
     for (const u of G.units) {
       if (!u.alive || u.inPod) continue;
-      const s = W.depth(u.y) * US, x = SX(u.x), top = SY(u.y) - (u.kind === 'walker' ? 92 : 44) * s;
+      const h = u.kind === 'walker' ? 92 : u.kind === 'tank' ? 64 : u.kind === 'air' ? u.z + 40 : 46;
+      const [x, top] = scr(u.x, u.y, h * US);
+      if (!onScreen(x, top)) continue;
       if (u.owner) {
         const name = u.kind === 'walker' ? '⬢ ' + u.name : u.name;
         const w = A.textW(g, name, 13, { weight: 700 });
         A.text(g, name, x, top - 8, 13, '#f4f8ff', { weight: 700, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
-        if (u.owner.vet) A.chevrons(g, x - w / 2 - 8, top - 6, u.owner.vet, '#ffd23a');
+        if (u.owner.vet && u.kind === 'inf') A.chevrons(g, x - w / 2 - 8, top - 6, u.owner.vet, '#ffd23a');
         hpBar(g, x, top, u.kind === 'walker' ? 70 : 30, u.hp / u.maxHp, u.kind === 'walker' ? 10 : 4, u.kind === 'walker' ? 5 : 3);
-        if (u.kind === 'inf') {
-          let px = x - 14;
-          for (const k of ['grenade', 'stim', 'shield']) for (let i = 0; i < u.owner.charges[k]; i++) { g.fillStyle = pipCol[k]; g.fillRect(px, top + 6, 3, 3); px += 4; }
-        }
+        if (u.kind === 'inf') { let px = x - 14; for (const k of ['grenade', 'stim', 'shield']) for (let i = 0; i < u.owner.charges[k]; i++) { g.fillStyle = pipCol[k]; g.fillRect(px, top + 6, 3, 3); px += 4; } }
         if (u.radio) radios.push(u);
-      } else if (u.hp < u.maxHp) hpBar(g, x, top + 4, 20, u.hp / u.maxHp, 0, 2);
+      } else if (VEH[u.kind]) hpBar(g, x, top + 4, 50, u.hp / u.maxHp, 8, 3);
+      else if (u.hp < u.maxHp) hpBar(g, x, top + 4, 20, u.hp / u.maxHp, 0, 2);
       if (u.ack) {
         const k = 1 - u.ack.t / 1.8, sc = k < 0.15 ? k / 0.15 * 1.3 : 1.3 - Math.min(0.3, (k - 0.15) * 2), a = Math.min(1, u.ack.t * 2);
         g.save(); g.globalAlpha = a; const iy = top - 34 - k * 10;
         g.fillStyle = 'rgba(8,12,16,0.85)'; A.ell(g, x, iy, 13 * sc, 13 * sc); g.fill();
         g.strokeStyle = F[u.f].color; g.lineWidth = 1.5; g.stroke();
-        A.icon(g, u.ack.icon === 'join' ? 'join' : u.ack.icon, x, iy, 16 * sc, F[u.f].light);
+        A.icon(g, u.ack.icon, x, iy, 16 * sc, F[u.f].light);
         g.restore();
       }
     }
     radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 9).forEach(u => {
-      const s = W.depth(u.y) * US, x = SX(u.x), y = SY(u.y) - 44 * s - 34;
+      const [x, y0] = scr(u.x, u.y, 46 * US); const y = y0 - 34;
       const txt = u.radio.text, w = Math.min(320, A.textW(g, txt, 14, { weight: 600 }) + 22), a = Math.min(1, u.radio.t * 2, (4.5 - u.radio.t) * 6);
       g.save(); g.globalAlpha = a;
       const bx = Math.max(8, Math.min(VW - w - 8, x - w / 2));
@@ -168,61 +222,64 @@
       A.text(g, txt, bx + 11, y - 12, 14, '#e8f2ff', { align: 'left', weight: 600 });
       g.restore();
     });
-    // HQ labels + hull bars
-    for (const s of G.side) {
-      const h = s.hq, x = SX(h.x), y = SY(h.y) - 200;
-      A.text(g, F[h.f].short + ' COMMAND', x, y - 12, 13, F[h.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
-      hpBar(g, x, y, 150, h.hp / h.max, 20, 5);
-    }
+    for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + s.rad * TILT * cam.z + 18, 15, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
   }
 
   // ---------------- HUD ----------------
+  const territory = f => G.points.filter(p => p.owner === f).length;
   function factionPanel(g, f, x, y, w) {
     const s = G.side[f], fc = F[f], h = 98;
     A.panel(g, x, y, w, h, { accent: fc.color });
     A.emblem(g, x + 50, y + 48, 58, f, { glow: true });
     A.text(g, fc.short, x + 92, y + 28, 22, fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
     const enlisted = G.units.filter(u => u.f === f && u.owner && u.kind === 'inf').length;
-    A.text(g, `${enlisted} ENLISTED · ${s.kills} KILLS`, x + 93, y + 52, 15, '#9fb0bf', { align: 'left', weight: 600, spacing: 1 });
-    const ord = s.focus >= 0 ? `${s.order === 'hold' ? 'HOLD' : 'TAKE'} ${W.NATO[G.points[s.focus].letter]}` : s.order === 'hold' ? 'HOLD THE LINE' : 'PUSH FORWARD';
+    A.text(g, `${enlisted} ENLISTED · ${territory(f)}/${G.points.length} BASES · ${s.kills} KILLS`, x + 93, y + 52, 15, '#9fb0bf', { align: 'left', weight: 600, spacing: 1 });
+    const ord = s.focus >= 0 ? `${s.order === 'hold' ? 'HOLD' : 'TAKE'} ${G.points[s.focus].letter} · ${G.points[s.focus].name}` : s.order === 'hold' ? 'HOLD THE LINE' : 'PUSH THE LATTICE';
     const fresh = G.t - s.orderT < 2.5;
     if (fresh) { const ow = A.textW(g, '▸ ' + ord, 15, { weight: 700, spacing: 1 }); g.fillStyle = A.rgba(fc.color, 0.25 + 0.2 * Math.sin(G.t * 14)); g.fillRect(x + 88, y + 64, ow + 12, 21); }
     A.text(g, '▸ ' + ord, x + 93, y + 74, 15, fresh ? '#ffffff' : fc.light, { align: 'left', weight: 700, spacing: 1 });
-    const votes = s.tally.push + s.tally.hold;
-    if (votes) A.text(g, `${s.tally.push}▲ ${s.tally.hold}■`, x + w - 18, y + 74, 13, '#7f8f9c', { align: 'right', weight: 600 });
     A.text(g, String(s.score), x + w - 18, y + 36, 40, '#ffffff', { align: 'right', font: FT, weight: 800, glow: fc.color, blur: 14 });
-    // progress toward the score limit
     const bx = x + 14, bw = w - 28, by = y + h - 9, k = Math.min(1, s.score / cfg.scoreLimit);
     g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(bx, by, bw, 4);
     g.fillStyle = fc.color; g.fillRect(bx, by, bw * k, 4); A.glow(g, bx + bw * k, by + 2, 14, fc.color, 0.8);
   }
   function timerPanel(g) {
-    const w = 420, x = VW / 2 - w / 2, y = 8, h = 108;
+    const w = 440, x = VW / 2 - w / 2, y = 8, h = 108;
     A.panel(g, x, y, w, h, { accent: '#9fd8ff' });
     const label = G.state === 'briefing' ? 'BRIEFING' : G.state === 'war' ? `WAR ${G.warNo}` : 'DEBRIEF';
     A.text(g, label, VW / 2, y + 20, 14, '#8fb4cc', { font: FT, spacing: 4 });
     const hot = G.state === 'war' && G.timer < 30;
     A.text(g, mm(G.timer), VW / 2, y + 52, 40, hot ? '#ff6060' : '#eaf6ff', { font: FT, weight: 800, glow: hot ? '#ff2020' : '#4ab8ff', blur: 12 });
-    const n = G.points.length, cw = 54, gap = 10, sx = VW / 2 - (n * cw + (n - 1) * gap) / 2;
-    G.points.forEach((p, i) => {
-      const cx = sx + i * (cw + gap), cy = y + 76;
-      const own = p.owner >= 0 ? F[p.owner].color : '#56636e';
-      g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(cx, cy, cw, 22);
-      if (p.owner >= 0) { g.fillStyle = A.rgba(own, 0.35); g.fillRect(cx, cy, cw, 22); }
-      if (p.capF >= 0 && p.prog < 1 && p.prog > 0) { g.fillStyle = A.rgba(F[p.capF].color, 0.75); g.fillRect(cx, cy + 18, cw * p.prog, 4); }
-      g.strokeStyle = p.contested && Math.sin(G.t * 12) > 0 ? '#ffffff' : own; g.lineWidth = 1.5; g.strokeRect(cx + 0.5, cy + 0.5, cw - 1, 21);
-      A.text(g, p.letter, cx + cw / 2, cy + 11, 15, p.owner >= 0 ? '#ffffff' : '#a9b6c0', { font: FT, weight: 800 });
-    });
+    // territory bar: one segment per facility, grouped by owner
+    const bx = x + 24, bw = w - 48, by = y + 80, n = G.points.length, seg = bw / n;
+    const order = [];
+    for (let f = 0; f < G.nf; f++) for (let i = 0; i < territory(f); i++) order.push(f);
+    while (order.length < n) order.splice(Math.ceil(order.length / 2) * 0 + territory(0), 0, -1);
+    order.forEach((f, i) => { g.fillStyle = f >= 0 ? F[f].color : '#3a444d'; g.fillRect(bx + i * seg + 1, by, seg - 2, 12); });
+    g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 1; g.strokeRect(bx + 0.5, by - 0.5, bw - 1, 13);
+    const tw = Math.round(cfg.territoryWin * n);
+    for (let f = 0; f < Math.min(2, G.nf); f++) { const mx = f === 0 ? bx + tw * seg : bx + bw - tw * seg; g.fillStyle = '#ffffff'; g.fillRect(mx - 1, by - 3, 2, 18); }
+  }
+  function locationBanner(g) {
+    if (G.state !== 'war' || !cam.label || cam.mode === 'overview') return;
+    const txt = (cam.battle ? 'BATTLE FOR ' : '') + cam.label;
+    const w = A.textW(g, txt, 16, { font: FT, weight: 800, spacing: 3 }) + 70, x = VW / 2 - w / 2, y = 124;
+    g.fillStyle = 'rgba(6,10,14,0.75)'; g.fillRect(x, y, w, 30);
+    g.strokeStyle = 'rgba(255,80,80,0.6)'; g.strokeRect(x + 0.5, y + 0.5, w - 1, 29);
+    g.fillStyle = Math.sin(G.t * 5) > 0 ? '#ff4040' : '#701818'; A.ell(g, x + 20, y + 15, 5, 5); g.fill();
+    A.text(g, txt, x + 36, y + 16, 16, '#ffe0d0', { align: 'left', font: FT, weight: 800, spacing: 3 });
+    if (cam.mode === 'manual') A.text(g, 'MANUAL CAMERA', VW / 2, y + 44, 11, '#8fb4cc', { font: FT, spacing: 3 });
   }
   function hudTop(g) {
     timerPanel(g);
     if (G.nf === 2) { factionPanel(g, 0, 16, 18, 560); factionPanel(g, 1, VW - 576, 18, 560); }
-    else { factionPanel(g, 0, 16, 18, 520); factionPanel(g, 1, VW - 536, 18, 520); factionPanel(g, 2, VW / 2 - 260, VH - 106, 520); }
+    else { factionPanel(g, 0, 16, 18, 560); factionPanel(g, 1, VW - 576, 18, 560); factionPanel(g, 2, VW / 2 - 280, VH - 106, 560); }
+    locationBanner(g);
   }
 
   function killFeed(g) {
     let y = 132, shown = 0;
-    for (let i = G.feed.length - 1; i >= 0 && shown < (G.nf === 3 ? 4 : 6); i--) {
+    for (let i = G.feed.length - 1; i >= 0 && shown < 6; i--) {
       const e = G.feed[i], age = G.t - e.t; if (age > 8) continue;
       const a = Math.min(1, (8 - age) * 1.5, age * 6);
       const kw = A.textW(g, e.k, 15), vw = A.textW(g, e.v, 15), w = kw + vw + 64, x = VW - 20 - w;
@@ -230,7 +287,7 @@
       g.fillStyle = 'rgba(6,10,14,0.78)'; g.fillRect(x, y, w, 26);
       g.fillStyle = e.kf >= 0 ? F[e.kf].color : '#888'; g.fillRect(x, y, 3, 26);
       A.text(g, e.k, x + 12, y + 13, 15, e.kf >= 0 ? F[e.kf].light : '#ccc', { align: 'left', weight: 700 });
-      A.icon(g, { orbital: 'orbital', grenade: 'grenade', pod: 'pod', heavy: 'heavy', sniper: 'sniper', walker: 'walker', turret: 'hold' }[e.w] || 'trooper', x + kw + 32, y + 13, 16, '#c9d4dc');
+      A.icon(g, { orbital: 'orbital', grenade: 'grenade', pod: 'pod', heavy: 'heavy', sniper: 'sniper', walker: 'walker', turret: 'hold', tank: 'walker', air: 'capital' }[e.w] || 'trooper', x + kw + 32, y + 13, 16, '#c9d4dc');
       A.text(g, e.v, x + kw + 52, y + 13, 15, F[e.vf].light, { align: 'left', weight: 700, alpha: 0.85 });
       g.restore();
       y += 30; shown++;
@@ -242,44 +299,53 @@
     if (!list.length) return;
     A.text(g, '◢ COMMS', 24, y - 14, 12, '#6f8696', { align: 'left', font: FT, spacing: 3 });
     for (const c of list) {
-      const a = Math.min(1, (18 - (G.t - c.t)) / 2);
-      const col = c.f >= 0 ? F[c.f].color : '#8a96a0';
+      const a = Math.min(1, (18 - (G.t - c.t)) / 2), col = c.f >= 0 ? F[c.f].color : '#8a96a0';
       g.save(); g.globalAlpha = a;
-      const tag = c.f >= 0 ? F[c.f].tag : 'CIV', head = `${tag} ${c.name}:`;
-      const hw = A.textW(g, head, 15);
+      const head = `${c.f >= 0 ? F[c.f].tag : 'CIV'} ${c.name}:`, hw = A.textW(g, head, 15);
       g.fillStyle = 'rgba(6,10,14,0.6)'; g.fillRect(16, y - 2, Math.min(560, hw + A.textW(g, c.text, 15, { weight: 500 }) + 26), 24);
       A.text(g, head, 24, y + 10, 15, col, { align: 'left', weight: 700 });
       A.text(g, c.text, 30 + hw, y + 10, 15, '#d7e2ea', { align: 'left', weight: 500 });
-      g.restore();
-      y += 27;
+      g.restore(); y += 27;
     }
   }
 
   function minimap(g) {
-    const x = 16, y = VH - 222, w = 330, h = 206;
-    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12 });
-    const ix = x + 12, iy = y + 12, iw = w - 24, ih = h - 24;
-    g.drawImage(ground, 0, W.Y0, VW, W.WH * TILT, ix, iy, iw, ih);
-    g.fillStyle = 'rgba(0,10,20,0.35)'; g.fillRect(ix, iy, iw, ih);
+    const iw = mini.width, ih = mini.height, w = iw + 24, h = ih + 52, x = 16, y = VH - h - 16;
+    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12, title: 'CONTINENT', titleSize: 12 });
+    const ix = x + 12, iy = y + 38;
+    g.drawImage(mini, ix, iy);
     const P = (wx, wy) => [ix + wx / W.WW * iw, iy + wy / W.WH * ih];
-    for (const r of G.rocks) { const [a, b] = P(r.x, r.y); g.fillStyle = '#3d3934'; A.ell(g, a, b, r.r / W.WW * iw, r.r / W.WH * ih); g.fill(); }
+    g.lineWidth = 1.5;
+    for (const [i, j] of G.cont.links) {
+      const a = G.nodes[i], b = G.nodes[j];
+      g.strokeStyle = a.owner >= 0 && a.owner === b.owner ? A.rgba(F[a.owner].color, 0.6) : 'rgba(255,230,180,0.35)';
+      g.beginPath(); g.moveTo(...P(a.x, a.y)); g.lineTo(...P(b.x, b.y)); g.stroke();
+    }
+    // heat glow where the fighting is
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < G.heat.length; i++) if (G.heat[i] > 2) { const [a, b] = P((i % G.HCOLS + 0.5) * G.CELL, (Math.floor(i / G.HCOLS) + 0.5) * G.CELL); A.glow(g, a, b, 10 + Math.min(14, G.heat[i]), '#ff5030', Math.min(0.8, G.heat[i] / 30)); }
+    g.restore();
     for (const p of G.points) {
       const [a, b] = P(p.x, p.y), col = p.owner >= 0 ? F[p.owner].color : '#9aa7b1';
-      g.strokeStyle = col; g.lineWidth = 1.5; g.strokeRect(a - 8, b - 8, 16, 16);
-      A.text(g, p.letter, a, b + 1, 11, col, { font: FT, weight: 800 });
+      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(a - 7, b - 7, 14, 14);
+      g.strokeStyle = p.contested && Math.sin(G.t * 12) > 0 ? '#fff' : col; g.strokeRect(a - 7, b - 7, 14, 14);
+      A.text(g, p.letter, a, b + 1, 10, col, { font: FT, weight: 800 });
     }
     for (const s of G.side) { const [a, b] = P(s.hq.x, s.hq.y); g.fillStyle = F[s.f].color; g.fillRect(a - 9, b - 7, 18, 14); g.strokeStyle = '#000'; g.strokeRect(a - 9, b - 7, 18, 14); }
     for (const u of G.units) {
       if (!u.alive || u.inPod) continue;
-      const [a, b] = P(u.x, u.y), sz = u.kind === 'walker' ? 5 : u.owner ? 3 : 2;
+      const [a, b] = P(u.x, u.y), sz = VEH[u.kind] ? 4 : u.owner ? 2.5 : 1.6;
       g.fillStyle = u.owner ? F[u.f].light : F[u.f].color; g.fillRect(a - sz / 2, b - sz / 2, sz, sz);
     }
-    for (const s of G.strikes) if (!s.done) { const [a, b] = P(s.x, s.y); g.strokeStyle = Math.sin(G.t * 20) > 0 ? '#ff4040' : '#fff'; g.lineWidth = 1.5; A.ell(g, a, b, 8, 6); g.stroke(); }
-    g.strokeStyle = 'rgba(160,210,255,0.5)'; g.lineWidth = 1; g.strokeRect(ix + 0.5, iy + 0.5, iw - 1, ih - 1);
+    for (const s of G.strikes) if (!s.done) { const [a, b] = P(s.x, s.y); g.strokeStyle = Math.sin(G.t * 20) > 0 ? '#ff4040' : '#fff'; A.ell(g, a, b, 7, 5); g.stroke(); }
+    // camera footprint
+    const v = cam.view(), [c0, r0] = P(v.x0, (v.y0 - W.TOP) / TILT), [c1, r1] = P(v.x1, (v.y1 - W.TOP) / TILT);
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.2;
+    g.strokeRect(Math.max(ix, c0), Math.max(iy, r0), Math.min(ix + iw, c1) - Math.max(ix, c0), Math.min(iy + ih, r1) - Math.max(iy, r0));
   }
 
   const CARD = [
-    ['join', '!join', 'ENLIST'], ['push', '!push', 'ATTACK'], ['hold', '!hold', 'DEFEND'], ['focus', '!a !b !c', 'FOCUS'], ['grenade', '!grenade', 'LOAD'],
+    ['join', '!join', 'ENLIST'], ['push', '!push', 'ATTACK'], ['hold', '!hold', 'DEFEND'], ['focus', '!a – !' + (W.LETTERS[Math.max(0, G.points.length - 1)] || 'o').toLowerCase(), 'FOCUS BASE'], ['grenade', '!grenade', 'LOAD'],
     ['stim', '!stim', 'LOAD'], ['shield', '!shield', 'LOAD'], ['heavy', '!heavy', 'CLASS'], ['medic', '!medic', 'CLASS'], ['sniper', '!sniper', 'CLASS'],
     ['pod', 'tierPod', 'DROP POD'], ['orbital', 'tierOrbital', 'ORBITAL'], ['walker', 'tierWalker', 'WALKER'], ['capital', 'tierCapital', 'CAPITAL'], ['sub', 'sub', 'VETERAN'],
   ];
@@ -289,8 +355,7 @@
     A.panel(g, x, y, w, h, { accent: '#ffd27a', title: 'COMMAND CARD · TYPE IN CHAT', titleSize: 13 });
     const bw = 86, bh = 60, gx = x + 14, gy = y + 38;
     CARD.forEach(([ic, cmd, lbl], i) => {
-      const bx = gx + (i % 5) * (bw + 4), by = gy + Math.floor(i / 5) * (bh + 4);
-      const paid = i >= 10;
+      const bx = gx + (i % 5) * (bw + 4), by = gy + Math.floor(i / 5) * (bh + 4), paid = i >= 10;
       g.fillStyle = paid ? 'rgba(60,42,10,0.75)' : 'rgba(14,22,30,0.85)'; g.fillRect(bx, by, bw, bh);
       g.strokeStyle = paid ? '#a8822e' : '#3c5262'; g.lineWidth = 1.5; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
       g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(bx + 2, by + 2, bw - 4, 14);
@@ -302,25 +367,25 @@
   }
 
   function callouts(g) {
-    let y = 250;
+    let y = 280;
     for (const c of G.callouts) {
-      const k = c.t / c.dur, inK = Math.min(1, c.t / 0.35), out = Math.min(1, (c.dur - c.t) / 0.4);
-      const size = c.big ? 76 : 44, str = decode(c.text, inK, c.t);
+      const inK = Math.min(1, c.t / 0.35), out = Math.min(1, (c.dur - c.t) / 0.4);
+      const size = c.big ? 72 : 40, str = decode(c.text, inK, c.t);
       g.save(); g.globalAlpha = out;
-      const lw = (A.textW(g, c.text, size, { font: FT, weight: 800, spacing: 6 }) / 2 + 40) * Math.min(1, c.t * 4);
+      const lw = (Math.min(1400, A.textW(g, c.text, size, { font: FT, weight: 800, spacing: 6 })) / 2 + 40) * Math.min(1, c.t * 4);
       const grd = g.createLinearGradient(VW / 2 - lw - 200, 0, VW / 2 + lw + 200, 0);
       grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(0.25, 'rgba(0,0,0,0.55)'); grd.addColorStop(0.75, 'rgba(0,0,0,0.55)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
       g.fillStyle = grd; g.fillRect(VW / 2 - lw - 200, y - size * 0.75, lw * 2 + 400, size * 1.5 + (c.sub ? 26 : 0));
       g.strokeStyle = A.rgba(c.col, 0.7); g.lineWidth = 1.5;
       g.beginPath(); g.moveTo(VW / 2 - lw - 120, y - size * 0.75); g.lineTo(VW / 2 + lw + 120, y - size * 0.75); g.stroke();
-      A.text(g, str, VW / 2, y, size, c.col, { font: FT, weight: 800, spacing: 6, glow: c.col, blur: 18 });
+      const fit = Math.min(size, size * 1500 / Math.max(1, A.textW(g, c.text, size, { font: FT, weight: 800, spacing: 6 })));
+      A.text(g, str, VW / 2, y, fit, c.col, { font: FT, weight: 800, spacing: 6, glow: c.col, blur: 18 });
       if (c.sub) A.text(g, c.sub, VW / 2, y + size * 0.62 + 6, 18, '#c9d6e0', { weight: 700, spacing: 3 });
       g.restore();
       y += size * 1.5 + (c.sub ? 34 : 10);
     }
   }
   function banners(g) {
-    // support banners stack upward from the bottom middle, between the minimap and the command card
     let y = G.nf === 3 ? VH - 120 : VH - 24;
     for (const b of G.banners.slice(-3).reverse()) {
       const inK = Math.min(1, b.t * 5), out = Math.min(1, (b.dur - b.t) * 2), fc = F[b.f];
@@ -329,10 +394,10 @@
       A.panel(g, x, y, w, h, { accent: '#ffd27a', bottomAccent: true, top: 'rgba(44,34,14,0.94)', bottom: 'rgba(16,12,6,0.94)' });
       A.emblem(g, x + 46, y + h / 2, 52, b.f, { glow: true });
       const fit = (s, size, o) => Math.min(size, size * (w - 110) / Math.max(1, A.textW(g, s, size, o)));
-      const head = `${b.name.toUpperCase()}  ·  ${b.src.toUpperCase()}`, hs = { font: FT, weight: 800 };
-      A.text(g, head, x + 88, y + 26, fit(head, b.big ? 24 : 20, hs), '#ffe7a8', { align: 'left', font: FT, weight: 800, glow: '#ffb020', blur: 10 });
-      const line = (b.effects.join('  +  ') || 'SUPPORT RECEIVED') + (b.queued ? '  (deploys when the war starts)' : ''), ls = { weight: 700, spacing: 2 };
-      A.text(g, line, x + 88, y + h - 24, fit(line, b.big ? 20 : 17, ls), fc.light, { align: 'left', weight: 700, spacing: 2 });
+      const head = `${b.name.toUpperCase()}  ·  ${b.src.toUpperCase()}`;
+      A.text(g, head, x + 88, y + 26, fit(head, b.big ? 24 : 20, { font: FT, weight: 800 }), '#ffe7a8', { align: 'left', font: FT, weight: 800, glow: '#ffb020', blur: 10 });
+      const line = (b.effects.join('  +  ') || 'SUPPORT RECEIVED') + (b.queued ? '  (deploys when the war starts)' : '');
+      A.text(g, line, x + 88, y + h - 24, fit(line, b.big ? 20 : 17, { weight: 700, spacing: 2 }), fc.light, { align: 'left', weight: 700, spacing: 2 });
       g.restore();
       y -= 10;
     }
@@ -340,39 +405,29 @@
 
   // ---------------- briefing / debrief screens ----------------
   function briefing(g) {
-    g.fillStyle = 'rgba(4,8,12,0.45)'; g.fillRect(0, 0, VW, VH);
-    // holographic grid sweep
-    g.save(); g.globalCompositeOperation = 'lighter'; g.strokeStyle = 'rgba(80,180,255,0.06)'; g.lineWidth = 1;
-    for (let x = 0; x < VW; x += 64) { g.beginPath(); g.moveTo(x, W.Y0); g.lineTo(x, VH); g.stroke(); }
-    for (let y = W.Y0; y < VH; y += 64 * TILT) { g.beginPath(); g.moveTo(0, y); g.lineTo(VW, y); g.stroke(); }
-    const sweep = (G.t * 300) % (VW + 400) - 200;
-    const sg = g.createLinearGradient(sweep - 120, 0, sweep + 20, 0); sg.addColorStop(0, 'rgba(80,180,255,0)'); sg.addColorStop(1, 'rgba(80,180,255,0.10)');
-    g.fillStyle = sg; g.fillRect(sweep - 120, W.Y0, 140, VH);
-    g.restore();
-    const w = 1180, h = 560, x = VW / 2 - w / 2, y = 190;
-    A.panel(g, x, y, w, h, { accent: '#9fd8ff', bottomAccent: true, alpha: 0.95 });
-    A.text(g, `WAR ${G.warNo} · OPERATIONAL BRIEFING`, VW / 2, y + 40, 30, '#eaf6ff', { font: FT, weight: 800, spacing: 5, glow: '#4ab8ff', blur: 12 });
-    const humansN = [...G.roster.values()].filter(r => r.unit).length;
-    const waiting = humansN < cfg.minPlayers;
-    A.text(g, waiting ? 'AWAITING RECRUITS — TYPE !join IN CHAT' : `DEPLOYMENT IN ${mm(G.timer)}`, VW / 2, y + 80, 22, waiting ? '#ffd27a' : '#ff8a6a', { font: FT, weight: 700, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
+    g.fillStyle = 'rgba(4,8,12,0.35)'; g.fillRect(0, 0, VW, VH);
+    const w = 1180, h = 470, x = VW / 2 - w / 2, y = 300;
+    A.panel(g, x, y, w, h, { accent: '#9fd8ff', bottomAccent: true, alpha: 0.93 });
+    A.text(g, `WAR ${G.warNo} · OPERATIONAL BRIEFING`, VW / 2, y + 38, 28, '#eaf6ff', { font: FT, weight: 800, spacing: 5, glow: '#4ab8ff', blur: 12 });
+    const humansN = [...G.roster.values()].filter(r => r.unit).length, waiting = humansN < cfg.minPlayers;
+    A.text(g, waiting ? 'AWAITING RECRUITS — TYPE !join IN CHAT' : `DEPLOYMENT IN ${mm(G.timer)}  ·  ${G.points.length} FACILITIES ON THIS CONTINENT`, VW / 2, y + 74, 20, waiting ? '#ffd27a' : '#ff8a6a', { font: FT, weight: 700, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
     const cw = (w - 60) / G.nf;
     for (let f = 0; f < G.nf; f++) {
       const cx = x + 30 + f * cw, fc = F[f];
-      g.fillStyle = A.rgba(fc.color, 0.06); g.fillRect(cx + 6, y + 108, cw - 12, 300);
-      g.strokeStyle = A.rgba(fc.color, 0.4); g.lineWidth = 1; g.strokeRect(cx + 6.5, y + 108.5, cw - 13, 299);
-      A.emblem(g, cx + cw / 2, y + 168, 84, f, { glow: true });
-      A.text(g, fc.name, cx + cw / 2, y + 232, 22, fc.color, { font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
-      A.text(g, `"${fc.motto}"`, cx + cw / 2, y + 258, 16, '#9fb0bf', { weight: 600 });
+      g.fillStyle = A.rgba(fc.color, 0.06); g.fillRect(cx + 6, y + 98, cw - 12, 230);
+      g.strokeStyle = A.rgba(fc.color, 0.4); g.lineWidth = 1; g.strokeRect(cx + 6.5, y + 98.5, cw - 13, 229);
+      A.emblem(g, cx + cw / 2, y + 146, 70, f, { glow: true });
+      A.text(g, fc.name, cx + cw / 2, y + 200, 20, fc.color, { font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
       const list = [...G.roster.values()].filter(r => r.unit && r.f === f).sort((a, b) => b.lastSeen - a.lastSeen);
-      A.text(g, `${list.length} ENLISTED`, cx + cw / 2, y + 288, 18, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
+      A.text(g, `${list.length} ENLISTED · ${territory(f)} BASES HELD`, cx + cw / 2, y + 230, 16, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
       const names = list.slice(0, 6).map(r => r.name).join(' · ') + (list.length > 6 ? ` +${list.length - 6}` : '');
-      A.text(g, names || '—', cx + cw / 2, y + 318, 15, fc.light, { weight: 600 });
-      A.text(g, `!join ${fc.key}`, cx + cw / 2, y + 370, 22, '#ffffff', { font: FT, weight: 800, stroke: 'rgba(0,0,0,0.6)', strokeW: 4 });
+      A.text(g, names || '—', cx + cw / 2, y + 258, 15, fc.light, { weight: 600 });
+      A.text(g, `!join ${fc.key}`, cx + cw / 2, y + 302, 22, '#ffffff', { font: FT, weight: 800, stroke: 'rgba(0,0,0,0.6)', strokeW: 4 });
     }
-    const ly = y + 446;
-    A.text(g, 'ORDERS ARE VOTED BY CHAT  ·  !push  !hold  !a !b !c   ·   LOAD ABILITIES  !grenade  !stim  !shield   ·   CLASS  !heavy  !medic  !sniper', VW / 2, ly, 17, '#c9d6e0', { weight: 700, spacing: 1 });
-    A.text(g, `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD   ·   ${money(cfg.tierOrbital)} ORBITAL STRIKE   ·   ${money(cfg.tierWalker)} ASSAULT WALKER   ·   ${money(cfg.tierCapital)} CAPITAL BARRAGE   ·   bits & subs count too`, VW / 2, ly + 34, 17, '#ffd27a', { weight: 700, spacing: 1 });
-    A.text(g, 'Your trooper fights on its own. Your orders, class and support decide the war.', VW / 2, ly + 72, 16, '#7f93a2', { weight: 600 });
+    const ly = y + 360;
+    A.text(g, 'CAPTURE BASES LINKED TO YOUR TERRITORY  ·  VOTE  !push  !hold  ·  FOCUS A BASE BY ITS LETTER  !a !b !c …  ·  LOAD  !grenade  !stim  !shield  ·  CLASS  !heavy  !medic  !sniper', VW / 2, ly, 16, '#c9d6e0', { weight: 700, spacing: 1 });
+    A.text(g, `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD   ·   ${money(cfg.tierOrbital)} ORBITAL STRIKE   ·   ${money(cfg.tierWalker)} ASSAULT WALKER   ·   ${money(cfg.tierCapital)} CAPITAL BARRAGE   ·   bits & subs count too`, VW / 2, ly + 32, 16, '#ffd27a', { weight: 700, spacing: 1 });
+    A.text(g, `Hold ${Math.round(cfg.territoryWin * 100)}% of the continent, reach ${cfg.scoreLimit} points, or destroy an enemy warpgate to win.`, VW / 2, ly + 66, 16, '#7f93a2', { weight: 600 });
   }
   function debrief(g) {
     const r = G.result; if (!r) return;
@@ -380,11 +435,11 @@
     const fc = F[r.winner], w = 1100, h = 600, x = VW / 2 - w / 2, y = 200;
     A.panel(g, x, y, w, h, { accent: fc.color, bottomAccent: true, alpha: 0.96 });
     A.emblem(g, VW / 2, y + 110, 150, r.winner, { glow: true });
-    A.text(g, `${fc.name}`, VW / 2, y + 220, 44, fc.color, { font: FT, weight: 900, spacing: 6, glow: fc.color, blur: 22 });
+    A.text(g, fc.name, VW / 2, y + 220, 44, fc.color, { font: FT, weight: 900, spacing: 6, glow: fc.color, blur: 22 });
     A.text(g, 'VICTORY', VW / 2, y + 268, 26, '#eaf6ff', { font: FT, weight: 800, spacing: 14 });
-    const why = r.reason === 'hq' ? `${F[r.fallen].short} HEADQUARTERS DESTROYED` : r.reason === 'score' ? 'SCORE LIMIT REACHED' : r.reason === 'time' ? 'HIGHEST SCORE WHEN TIME EXPIRED' : 'CEASEFIRE';
+    const why = r.reason === 'hq' ? `${F[r.fallen].short} WARPGATE DESTROYED` : r.reason === 'score' ? 'SCORE LIMIT REACHED' : r.reason === 'territory' ? 'CONTINENT LOCKED' : r.reason === 'time' ? 'HIGHEST SCORE WHEN TIME EXPIRED' : 'CEASEFIRE';
     A.text(g, why, VW / 2, y + 302, 16, '#9fb0bf', { weight: 700, spacing: 3 });
-    A.text(g, r.scores.map((s, i) => `${F[i].short} ${s}`).join('   ·   '), VW / 2, y + 336, 20, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
+    A.text(g, r.scores.map((s, i) => `${F[i].short} ${s} · ${r.territory[i]} BASES`).join('     '), VW / 2, y + 336, 20, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
     const cards = [['TOP GUN', r.mvp, m => `${m.war.kills} KILLS`, 'trooper'], ['OBJECTIVES', r.capper, m => `${m.war.caps} CAPTURES`, 'focus'], ['WAR BACKER', r.backer, m => `${money(Math.round(m.war.given * 100) / 100)} SUPPORT`, 'sub']];
     const cw = 320, cx0 = VW / 2 - (cw * 3 + 40) / 2;
     cards.forEach(([title, m, line, ic], i) => {
@@ -398,7 +453,6 @@
     A.text(g, `NEXT BRIEFING IN ${Math.ceil(G.timer)}  ·  TYPE !join TO ENLIST`, VW / 2, y + h - 28, 18, '#eaf6ff', { font: FT, weight: 700, spacing: 3, alpha: 0.7 + 0.3 * Math.sin(G.t * 4) });
   }
 
-  // connection status: always visible for the first 20 s, then only problems
   const bootT = performance.now();
   function status(g) {
     const s = BB.status || {}, note = s.note, nowMs = performance.now();
@@ -416,13 +470,23 @@
   }
 
   // ---------------- frame ----------------
+  // deep-space backdrop seen around the continent when the camera pulls all the way out
+  const space = document.createElement('canvas'); space.width = VW; space.height = VH;
+  (() => {
+    const s = space.getContext('2d'), r = A.rng(99), gr = s.createLinearGradient(0, 0, 0, VH);
+    gr.addColorStop(0, '#05060a'); gr.addColorStop(0.5, '#0b0a14'); gr.addColorStop(1, '#05060a');
+    s.fillStyle = gr; s.fillRect(0, 0, VW, VH);
+    for (let i = 0; i < 6; i++) { const x = r() * VW, y = r() * VH; const n = s.createRadialGradient(x, y, 0, x, y, 300 + r() * 300); n.addColorStop(0, A.rgba(['#3a1f6a', '#16304a', '#4a1f2a'][i % 3], 0.35)); n.addColorStop(1, 'rgba(0,0,0,0)'); s.fillStyle = n; s.fillRect(0, 0, VW, VH); }
+    for (let i = 0; i < 700; i++) { s.fillStyle = `rgba(255,255,255,${0.2 + r() * 0.7})`; const z = r() < 0.05 ? 2 : 1; s.fillRect(r() * VW, r() * VH, z, z); }
+  })();
   BB.wrender = function (g) {
-    g.fillStyle = '#0a0b0d'; g.fillRect(0, 0, VW, VH);
-    g.save(); g.translate(fx.ox, fx.oy);
+    g.drawImage(space, 0, 0);
+    g.save();
+    g.translate(VW / 2 + fx.ox, VH / 2 + fx.oy); g.scale(cam.z, cam.z); g.translate(-cam.x, -cam.y);
     drawWorld(g);
-    drawLabels(g);
-    for (const b of G.barrages) A.capital(g, -700 + (b.t / b.dur) * (VW + 1400), 190, 0.8, b.f, G.t);
     g.restore();
+    drawLabels(g);
+    for (const b of G.barrages) A.capital(g, -700 + (b.t / b.dur) * (VW + 1400), 210, 0.8, b.f, G.t);
     if (fx.flashA > 0) { g.fillStyle = A.rgba(fx.flashC, fx.flashA * 0.6); g.fillRect(0, 0, VW, VH); }
     A.overlay(g, VW, VH, { vig: 0.5 });
     if (G.state === 'briefing') briefing(g);

@@ -23,7 +23,7 @@ Every image here was exported from `war-brand.html`. To change the text (channel
 | Image | Description to paste |
 |---|---|
 | `panel-about-me.png` | I stream games where chat fights *inside* them. Every viewer can enlist. |
-| `panel-how-to-play.png` | Type **!join** (or **!join helios** / **!join cobalt**) to enlist. Your trooper fights on its own. Your faction's votes and support decide the war. Capture points score, kills score, and destroying the enemy HQ wins instantly. |
+| `panel-how-to-play.png` | Type **!join** (or **!join helios** / **!join cobalt**) to enlist. Your trooper fights on its own. Your faction's votes and support decide the war. You can only capture bases linked to territory your side holds, so the war has real front lines. Destroying an enemy warpgate wins instantly. |
 | `panel-commands.png` | **!push / !hold** vote orders · **!a !b !c** focus a point · **!grenade !stim !shield** load abilities · **!heavy !medic !sniper** change class · **!stats !top !score !war** |
 | `panel-factions.png` | **Helios Directorate**: order through fire. **Cobalt Synod**: we are the signal. **Ashen Reavers**: burn the old worlds. Pick a side and stay loyal. |
 | `panel-support.png` | $1 / 100 bits drop pod · $3 orbital strike · $5 assault walker you pilot · $10 capital ship barrage · Subs earn veteran rank. Every bit of support hits the battlefield live. Thank you! |

@@ -4,8 +4,10 @@
   let groundCache = null;
   function groundCanvas() {
     if (groundCache) return groundCache;
-    const c = document.createElement('canvas'); c.width = 1920; c.height = 1080;
-    W.paintGround(c, W.layout(2), 2, 4242);
+    const c = document.createElement('canvas'), C = W.continent(2, 42);
+    W.paintGround(c, C);
+    const mid = C.facilities.slice().sort((a, b) => Math.hypot(a.x - C.center.x, a.y - C.center.y) - Math.hypot(b.x - C.center.x, b.y - C.center.y))[0];
+    c.focus = { x: W.SX(mid.x), y: W.SY(mid.y) };
     return groundCache = c;
   }
   const CLS = ['trooper', 'trooper', 'heavy', 'trooper', 'sniper', 'medic', 'trooper', 'heavy'];
@@ -14,8 +16,8 @@
   function tableau(g, w, h, o = {}) {
     const t = o.t || 0, mode = o.mode || 'battle', fs = o.factions || [0, 1];
     const s = Math.max(w / 1920, h / 1080) * 1.5 * (o.zoom || 1);
-    const src = groundCanvas(), sw = w / s, sh = h / s, sx = 960 - sw / 2, sy = 560 - sh / 2;
-    g.drawImage(src, Math.max(0, sx), Math.max(0, sy), Math.min(1920, sw), Math.min(1080, sh), 0, 0, w, h);
+    const src = groundCanvas(), sw = w / s, sh = h / s, sx = src.focus.x - sw / 2, sy = src.focus.y + 40 - sh / 2;
+    g.drawImage(src, sx, sy, sw, sh, 0, 0, w, h);
     const r = A.rng(o.seed || 7), us = s * 1.25;
     // central objective beacon
     A.pylon(g, w / 2, h * 0.6, { color: o.winner != null ? F[o.winner].color : A.NEUTRAL, letter: o.letter || 'B', t });
