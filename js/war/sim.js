@@ -74,6 +74,7 @@
       else G.obstacles.push({ x: p.x, y: p.y, r: p.type === 'trap' ? 20 : 38, low: true });
     }
     for (const s of G.side) G.obstacles.push({ x: s.hq.x, y: s.hq.y, r: HQ_R });
+    buildNav();
   }
   const pointName = p => p.name;
   const canCapture = (p, f) => p.adj.some(n => n.owner === f);
@@ -374,20 +375,114 @@
     const pick = open.length > 2 && k > 0.85 ? open[2] : open.length > 1 && k > 0.55 ? open[1] : open[0];
     return at(pick);
   }
-  // armour follows the road lattice between bases (roads are kept clear of buildings and rocks)
-  function nearestNode(x, y) { let b = null, bd = 1e9; for (const n of G.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; b = n; } } return b; }
-  function roadWaypoint(u, goal) {
-    const a = nearestNode(u.x, u.y), b = nearestNode(goal.x, goal.y);
-    if (!a || !b || a === b) return goal;
-    const prev = new Map([[a, null]]), q = [a];
-    while (q.length) { const n = q.shift(); if (n === b) break; for (const m of n.adj) if (!prev.has(m)) { prev.set(m, n); q.push(m); } }
-    if (!prev.has(b)) return goal;
-    let n = b; const path = [];
-    while (n) { path.unshift(n); n = prev.get(n); }
-    // already at the first node: head for the next one; otherwise get onto the road at the first node
-    const next = Math.hypot(a.x - u.x, a.y - u.y) < 200 && path.length > 1 ? path[1] : path[0];
-    return path.length === 2 && next === b ? goal : next;
+  // ---------------- vehicle navigation: grid A* around buildings, rocks and gates ----------------
+  // Armour can't squeeze past things like infantry can, so it plans a real route on a coarse grid
+  // (obstacles inflated by half a hull) and drives it, cutting corners wherever the line is clear.
+  const NAV = 40;
+  let navW = 0, navH = 0, navBlock = null, navMain = null;
+  function buildNav() {
+    navW = Math.ceil(W.WW / NAV); navH = Math.ceil(W.WH / NAV); navBlock = new Uint8Array(navW * navH);
+    const pad = 46;
+    for (const o of G.obstacles) {
+      if (o.low) continue;
+      const R = o.r * 0.9 + pad, c0 = Math.max(0, Math.floor((o.x - R) / NAV)), c1 = Math.min(navW - 1, Math.floor((o.x + R) / NAV));
+      const r0 = Math.max(0, Math.floor((o.y - R) / NAV)), r1 = Math.min(navH - 1, Math.floor((o.y + R) / NAV));
+      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (Math.hypot((c + 0.5) * NAV - o.x, (r + 0.5) * NAV - o.y) < R) navBlock[r * navW + c] = 1;
+    }
+    for (let c = 0; c < navW; c++) { navBlock[c] = 1; navBlock[(navH - 1) * navW + c] = 1; }
+    for (let r = 0; r < navH; r++) { navBlock[r * navW] = 1; navBlock[r * navW + navW - 1] = 1; }
+    // mark the largest connected open area: routes always start and end on it, so a tank wedged
+    // into a small gap between buildings still gets a route out
+    const comp = new Int32Array(navW * navH).fill(-1); let best = -1, bestN = 0, id = 0;
+    for (let i = 0; i < comp.length; i++) {
+      if (navBlock[i] || comp[i] >= 0) continue;
+      let n = 0; const q = [i]; comp[i] = id;
+      while (q.length) { const k = q.pop(); n++; const c = k % navW, r = (k / navW) | 0;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue; const m = rr * navW + cc; if (navBlock[m] || comp[m] >= 0) continue; comp[m] = id; q.push(m); } }
+      if (n > bestN) { bestN = n; best = id; } id++;
+    }
+    navMain = new Uint8Array(navW * navH); for (let i = 0; i < comp.length; i++) navMain[i] = comp[i] === best ? 1 : 0;
   }
+  const cellOf = (x, y) => clamp(Math.floor(y / NAV), 0, navH - 1) * navW + clamp(Math.floor(x / NAV), 0, navW - 1);
+  const cellPt = i => ({ x: (i % navW + 0.5) * NAV, y: (Math.floor(i / navW) + 0.5) * NAV });
+  function nearestFree(i) {
+    if (navMain[i]) return i;
+    const seen = new Set([i]), q = [i];
+    while (q.length) {
+      const n = q.shift(), c = n % navW, r = (n / navW) | 0;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue;
+        const m = rr * navW + cc; if (seen.has(m)) continue;
+        if (navMain[m]) return m;
+        seen.add(m); q.push(m);
+      }
+      if (seen.size > 3000) break;
+    }
+    return i;
+  }
+  // is a hull-wide corridor clear? (centre line plus both track edges, so smoothing never cuts a corner)
+  function clearLine(ax, ay, bx, by) {
+    const L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / (NAV * 0.4));
+    if (L < 1) return true;
+    const px = -(by - ay) / L * NAV * 0.75, py = (bx - ax) / L * NAV * 0.75;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+      if (navBlock[cellOf(x, y)] || navBlock[cellOf(x + px, y + py)] || navBlock[cellOf(x - px, y - py)]) return false;
+    }
+    return true;
+  }
+  // binary-heap A* with 8 neighbours and no corner cutting
+  const gScore = new Float32Array(1), came = new Int32Array(1);
+  let gS = gScore, cm = came, stamp = new Uint32Array(1), curStamp = 0;
+  function findPath(sx, sy, tx, ty) {
+    const N = navW * navH;
+    if (gS.length !== N) { gS = new Float32Array(N); cm = new Int32Array(N); stamp = new Uint32Array(N); }
+    curStamp++;
+    const start = nearestFree(cellOf(sx, sy)), goal = nearestFree(cellOf(tx, ty));
+    const gc = goal % navW, gr = (goal / navW) | 0;
+    const h = i => { const dc = Math.abs(i % navW - gc), dr = Math.abs(((i / navW) | 0) - gr); return (Math.max(dc, dr) + 0.414 * Math.min(dc, dr)) * NAV; };
+    const heap = [], push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p2 = (k - 1) >> 1; if (heap[p2][0] <= heap[k][0]) break; [heap[p2], heap[k]] = [heap[k], heap[p2]]; k = p2; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    stamp[start] = curStamp; gS[start] = 0; cm[start] = -1; push(h(start), start);
+    let found = false, iter = 0;
+    while (heap.length && iter++ < 12000) {
+      const [f, i] = pop();
+      if (i === goal) { found = true; break; }
+      if (f - h(i) > gS[i] + 1e-3) continue;
+      const c = i % navW, r = (i / navW) | 0;
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue;
+        const j = rr * navW + cc; if (navBlock[j]) continue;
+        if (dr && dc && (navBlock[r * navW + cc] || navBlock[rr * navW + c])) continue;
+        const ng = gS[i] + (dr && dc ? 1.414 : 1) * NAV;
+        if (stamp[j] === curStamp && ng >= gS[j]) continue;
+        stamp[j] = curStamp; gS[j] = ng; cm[j] = i; push(ng + h(j), j);
+      }
+    }
+    if (!found) return null;
+    const out = []; for (let i = goal; i !== -1; i = cm[i]) out.push(cellPt(i));
+    out.reverse(); out[out.length - 1] = { x: tx, y: ty };
+    return out;
+  }
+  // re-plan when the goal moves far or every few seconds; steer at the furthest path point in clear view
+  function vehicleTarget(u, goal) {
+    const end = u.path && u.path[u.path.length - 1];
+    if (!u.path || !end || Math.hypot(end.x - goal.x, end.y - goal.y) > 160 || G.t - u.pathT > 4) {
+      if (!u.path && G.t - (u.pathFailT || -9) < 1) return goal;   // don't retry a failed search every frame
+      u.path = findPath(u.x, u.y, goal.x, goal.y); u.pathT = G.t; u.pathI = 0;
+      if (!u.path) { u.pathFailT = G.t; return goal; }
+    }
+    const P = u.path;
+    while (u.pathI < P.length - 1 && Math.hypot(P[u.pathI].x - u.x, P[u.pathI].y - u.y) < NAV * 1.5) u.pathI++;
+    // pinned against something: back up a little toward the previous route point, then carry on
+    if (u.pinT > 0.8) { u.pinT = 0; u.reverseT = 0.9; u.path = findPath(u.x, u.y, goal.x, goal.y); u.pathT = G.t; u.pathI = 0; if (!u.path) return goal; }
+    let k = u.pathI;
+    for (let j = Math.min(P.length - 1, u.pathI + 6); j > u.pathI; j--) if (clearLine(u.x, u.y, P[j].x, P[j].y)) { k = j; break; }
+    u.pathI = k;
+    return u.path[Math.min(k, u.path.length - 1)];
+  }
+  G._nav = () => ({ navW, navH, navBlock, findPath });
   function think(u) {
     const c = CLS[u.cls];
     let best = null, bd = c.sight;
@@ -401,7 +496,6 @@
     u.hqTarget = null;
     if (!best && u.kind !== 'air') for (const h of enemyHQs(u.f)) if (dist(u, h) < c.range + HQ_R) { u.hqTarget = h; break; }
     u.goal = pickGoal(u);
-    u.wp = VEH[u.kind] && u.kind !== 'air' ? roadWaypoint(u, u.goal) : null;
     if (c.heal) {
       let hb = null, hr = 0.92;
       for (const o of G.units) if (o.alive && o.f === u.f && o !== u && o.kind === 'inf' && dist(u, o) < 300 && o.hp / o.maxHp < hr) { hr = o.hp / o.maxHp; hb = o; }
@@ -444,10 +538,13 @@
     } else if (u.hqTarget) {
       if (dist(u, u.hqTarget) > c.range + HQ_R * 0.5) { dx = u.hqTarget.x - u.x; dy = u.hqTarget.y - u.y; } else move = false;
     } else if (u.goal) {
-      const w = u.wp && u.wp !== u.goal && Math.hypot(u.goal.x - u.x, u.goal.y - u.y) > 260 ? u.wp : u.goal;
-      dx = w.x - u.x; dy = w.y - u.y;
-      if (w !== u.goal && Math.hypot(dx, dy) < 150) { dx = u.goal.x - u.x; dy = u.goal.y - u.y; }
-      if (Math.hypot(dx, dy) < (VEH[u.kind] ? 150 : 16)) move = false;   // vehicles can't turn on a dime: park near the goal instead of circling it
+      const veh = VEH[u.kind];
+      if (veh && Math.hypot(u.goal.x - u.x, u.goal.y - u.y) < 150) move = false;   // park near the goal instead of circling it
+      else {
+        const w = veh ? vehicleTarget(u, u.goal) : u.goal;
+        dx = w.x - u.x; dy = w.y - u.y;
+        if (!veh && Math.hypot(dx, dy) < 16) move = false;
+      }
     } else move = false;
     let vx = 0, vy = 0;
     if (move) {
@@ -458,13 +555,14 @@
           const ox = o.x - u.x, oy = o.y - u.y;
           if (Math.abs(ox) > 260 || Math.abs(oy) > 260) continue;
           if (o.low && (VEH[u.kind] || u.detourT > 0)) continue; // armour rolls over low cover; blocked infantry climb it
+          if (VEH[u.kind] && u.path && !t) continue;               // armour on a planned route already avoids it
           const od = Math.hypot(ox, oy), clear = o.r + (VEH[u.kind] ? u.r * 0.5 : u.r) + (o.low && !VEH[u.kind] ? 18 : 46);
           if (od < clear && (ox * vx + oy * vy) > 0) {
             const k = (1 - od / clear) * 1.7, side = (ox * vy - oy * vx) > 0 ? 1 : -1;
             vx += -oy / od * side * spd * k; vy += ox / od * side * spd * k;
           }
         }
-        if (u.detourT > 0) { u.detourT -= dt; vx += -dy / l * spd * u.side * 1.2; vy += dx / l * spd * u.side * 1.2; }
+        if (u.detourT > 0 && !VEH[u.kind]) { u.detourT -= dt; vx += -dy / l * spd * u.side * 1.2; vy += dx / l * spd * u.side * 1.2; }
         const l2 = Math.hypot(vx, vy) || 1; vx = vx / l2 * spd; vy = vy / l2 * spd;
       }
     }
@@ -473,14 +571,16 @@
       const ox = u.x - o.x, oy = u.y - o.y;
       if (Math.abs(ox) > 70 || Math.abs(oy) > 70) continue;
       const d = Math.hypot(ox, oy), min = u.r + o.r + 4;
-      if (d < min && d > 0.01) { const push = (min - d) / min * 120 * (VEH[o.kind] ? 2 : 1) / (VEH[u.kind] ? 3 : 1); vx += ox / d * push; vy += oy / d * push; }
+      if (d < min && d > 0.01) { const push = VEH[u.kind] && !VEH[o.kind] ? 0 : (min - d) / min * 120 * (VEH[o.kind] ? 2 : 1) / (VEH[u.kind] ? 3 : 1); vx += ox / d * push; vy += oy / d * push; }
     }
-    if (VEH[u.kind] && u.kind !== 'walker') {
+    if (u.reverseT > 0) { u.reverseT -= dt; vx = -Math.cos(u.heading) * spd * 0.5; vy = -Math.sin(u.heading) * spd * 0.5; }
+    else if (VEH[u.kind] && u.kind !== 'walker') {
       // vehicles turn their hull toward where they want to go
       const sp = Math.hypot(vx, vy);
       if (sp > 5) {
         const want = Math.atan2(vy, vx), da = angDiff(u.heading, want);
-        u.heading += clamp(da, -dt * (air ? 1.6 : 1.8), dt * (air ? 1.6 : 1.8));
+        const turn = air ? 1.6 : Math.abs(da) > 1 ? 3.2 : 1.8;
+        u.heading += clamp(da, -dt * turn, dt * turn);
         const fwd = Math.max(air ? 0.5 : 0, Math.cos(da)) * sp;
         vx = Math.cos(u.heading) * fwd; vy = Math.sin(u.heading) * fwd;
         u.bank = clamp(da, -0.6, 0.6);
@@ -495,8 +595,9 @@
         const ox = u.x - o.x, oy = u.y - o.y;
         if (Math.abs(ox) > 200 || Math.abs(oy) > 200) continue;
         const d = Math.hypot(ox, oy), min = o.r * 0.9 + (VEH[u.kind] ? u.r * 0.5 : u.r);
-        if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; }
+        if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; if (VEH[u.kind]) u.touch = true; }
       }
+      if (VEH[u.kind]) { u.pinT = u.touch && move ? (u.pinT || 0) + dt : 0; u.touch = false; }
     }
     u.x = clamp(u.x, 30, W.WW - 30); u.y = clamp(u.y, 30, W.WH - 30);
     const sp = Math.hypot(u.vx, u.vy);
