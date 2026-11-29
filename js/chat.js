@@ -73,7 +73,12 @@
               // bad/expired token: fall back to anonymous read-only so the game keeps working
               console.warn('Twitch bot login failed:', msg);
               BB.status.bot = 'login failed — check bot token'; token = '';
-            } else if (m.tags['msg-id']) console.warn('Twitch NOTICE', m.tags['msg-id'], msg);
+            } else if (m.tags['msg-id']) {
+              // Twitch refused something (e.g. bot message blocked by chat settings): surface it on screen,
+              // because OBS hides the browser console
+              console.warn('Twitch NOTICE', m.tags['msg-id'], msg);
+              BB.status.note = { text: msg || m.tags['msg-id'], id: m.tags['msg-id'], t: performance.now() };
+            }
             continue;
           }
           if (m.command === 'PRIVMSG' && botName && who(m).user === botName) continue; // never react to our own replies

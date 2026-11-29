@@ -387,13 +387,20 @@
 
   function status(g) {
     const s = BB.status;
-    if (cfg.channel && s.twitch === 'live' && (!cfg.se_token || s.se === 'live') && (!cfg.bot_token || s.bot === 'live')) return;
+    // Twitch refusals (e.g. the bot isn't allowed to chat) stay visible for a minute
+    if (s.note && performance.now() - s.note.t < 60000) {
+      g.fillStyle = 'rgba(120,10,30,0.85)'; g.fillRect(0, H - 64, W, 30);
+      txt(g, 'Twitch: ' + s.note.text, 12, H - 49, 20, '#fff', 'left', false);
+    }
+    // for the first 20 s always show connection status, so setup problems are obvious in OBS
+    const startup = fx.time < 20;
+    if (!startup && cfg.channel && s.twitch === 'live' && (!cfg.se_token || s.se === 'live') && (!cfg.bot_token || s.bot === 'live')) return;
     const parts = [];
     parts.push(cfg.channel ? `chat: ${s.twitch}` : 'no ?channel= set');
     if (cfg.se_token) parts.push(`tips: ${s.se}`);
-    if (cfg.bot_token) parts.push(`bot: ${s.bot}`);
+    parts.push(cfg.bot_token && cfg.bot_name ? `bot: ${s.bot === 'live' ? 'live as ' + cfg.bot_name : s.bot}` : 'bot: not set up (no bot_token / bot_name in this URL)');
     if (cfg.demo) parts.push('DEMO');
-    txt(g, parts.join('  |  ') + '   (keys: J join, T tip, B bits, S sub, H hype, Enter start)', 12, H - 10, 16, '#ffffffaa', 'left', false);
+    txt(g, parts.join('  |  ') + '   (keys: J join, T tip, B bits, S sub, H hype, Enter start)', 12, H - 14, 20, '#ffffffcc', 'left', false);
   }
 
   // ---------------- frame ----------------
