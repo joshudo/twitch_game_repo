@@ -2,17 +2,17 @@
 
 `render_sprites.py` renders a 3D model into the exact frames the game's sprite sheets need. It uses the game's camera (orthographic, 35.5° down), light from the upper left, a transparent background with a soft ground shadow, and every stored direction and animation frame. Each frame is written as its own PNG, named like `walk_d0_f0.png`. You then drop the folder's PNGs onto `sprite-lab.html`, which packs them into a sheet and saves it as real art.
 
-It needs Blender 3.6 LTS or newer (free, from blender.org). The script runs in the background with no window.
+It needs Blender 3.6 LTS or newer (free, from blender.org or Steam). It was tested with Blender 5.3 from Steam. The script runs in the background with no window and takes a few seconds per sheet: about 16 s for a full trooper (85 frames) with Cycles.
 
 ## 1. Try it without a model
 
-The script can build a simple test trooper. This checks the whole path: Blender → frames → sprite lab → game. In PowerShell, from the project folder (adjust the Blender path to your version):
+The script can build a simple test trooper. This checks the whole path: Blender → frames → sprite lab → game. In PowerShell, from the project folder (this is the path of the Steam install on this PC; a blender.org install is usually under `C:\Program Files\Blender Foundation\`):
 
 ```powershell
-& "C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" --background --python tools\blender\render_sprites.py -- --demo infantry --out renders\demo_trooper
+& "D:\SteamLibrary\steamapps\common\Blender\blender.exe" --background --python tools\blender\render_sprites.py -- --demo infantry --out renders\demo_trooper
 ```
 
-It writes 85 frames (5 directions × 17 frames) to `renders\demo_trooper` in about a minute. Then:
+It writes 85 frames (5 directions × 17 frames) to `renders\demo_trooper`. Then:
 
 1. Run `node serve.js` and open http://localhost:8080/sprite-lab.html.
 2. Pick **trooper_helios** in the list, drop all the PNGs onto the import box, check the preview, then click **Save as real art**.
@@ -40,7 +40,7 @@ Set up the `.blend` file like this:
 Then render each sheet into its own folder:
 
 ```powershell
-$blender = "C:\Program Files\Blender Foundation\Blender 4.2\blender.exe"
+$blender = "D:\SteamLibrary\steamapps\common\Blender\blender.exe"
 ```
 ```powershell
 & $blender models\trooper_helios.blend --background --python tools\blender\render_sprites.py -- --type infantry --out renders\trooper_helios
@@ -72,7 +72,7 @@ Import each folder in the sprite lab under the matching name (`tank_helios`, `tu
 | `--forward` | the way the model faces: `+X` (default), `-X`, `+Y`, `-Y` |
 | `--ppu` | pixels per Blender unit. By default the model is fitted to the size the game draws it at: 60 px tall for troopers, 125 px for the walker, 150–160 px long for vehicles |
 | `--scale 2` | render a hi-res (2×) sheet for crisp close-ups; the lab detects it on import |
-| `--engine` | `cycles` (default, with ground shadow), `eevee` (faster, no ground shadow), `workbench` |
+| `--engine` | `cycles` (default, with ground shadow), `eevee` (no ground shadow), `workbench` |
 | `--samples` | Cycles samples (default 32; frames are small, so this stays fast) |
 | `--no-light` | keep the scene's own lights instead of the standard key and fill sun |
 
@@ -80,4 +80,4 @@ Import each folder in the sprite lab under the matching name (`tank_helios`, `tu
 
 The game draws the ground squashed to 0.58 of its depth, with heights at full size. An orthographic camera 35.5° above the ground gives the same ground squash (sin 35.5° = 0.58). Heights come out slightly shorter (×0.81), which reads fine; with the default size fitting, troopers still end up 60 px tall. The camera is shifted so the world origin lands on the anchor pixel of every cell, so frames line up with no manual alignment. Directions are made by rotating the model (not the camera), using the headings in `sprites/README.md`.
 
-This script was written against the Blender 3.6–4.x Python API, but it hasn't been run in Blender yet. If a version complains, the error names the line, so send it over.
+Tested in Blender 5.3 with the demo trooper and demo tank, in every mode: infantry, tank hull, turret, gunship, shadow, and 2× with Cycles and EEVEE. The frames were imported through the sprite lab and checked in game. It is written to also work on 3.6–4.x. If an older version complains, the error names the line.

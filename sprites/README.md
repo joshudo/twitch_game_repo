@@ -17,7 +17,7 @@ One PNG per unit type and faction, named `<type>_<faction>.png` (`helios`, `coba
 
 | Sheet | Cell (px) | Anchor x,y | Directions (stored) | Animations: frames | Angle means |
 |---|---|---|---|---|---|
-| `trooper_` `heavy_` `medic_` `sniper_` | 128 × 104 | 64, 92 | 8 (5) | walk 8 · shoot 3 · die 6 | where the weapon points on screen |
+| `trooper_` `heavy_` `medic_` `sniper_` | 128 × 136 | 64, 92 | 8 (5) | walk 8 · shoot 3 · die 6 | where the weapon points on screen |
 | `walker_` | 224 × 176 | 112, 160 | 8 (5) | walk 6 · shoot 2 | where the cannon points on screen |
 | `tank_` (hull only) | 224 × 192 | 112, 132 | 16 (9) | move 4 | hull heading on the ground |
 | `turret_` | 224 × 192 | 112, 132 | 16 (9) | aim 1 · fire 2 | barrel heading on the ground |

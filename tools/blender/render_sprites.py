@@ -41,7 +41,7 @@ from mathutils import Vector
 
 # ---------------- the sheet spec (must match js/war/sprites.js) ----------------
 SPEC = {
-    'infantry': dict(fw=128, fh=104, ax=64, ay=92, dirs=8, angle='screen', anims=[('walk', 8, True), ('shoot', 3, False), ('die', 6, False)], fit=('height', 60)),
+    'infantry': dict(fw=128, fh=136, ax=64, ay=92, dirs=8, angle='screen', anims=[('walk', 8, True), ('shoot', 3, False), ('die', 6, False)], fit=('height', 60)),
     'walker':   dict(fw=224, fh=176, ax=112, ay=160, dirs=8, angle='screen', anims=[('walk', 6, True), ('shoot', 2, False)], fit=('height', 125)),
     'tank':     dict(fw=224, fh=192, ax=112, ay=132, dirs=16, angle='ground', anims=[('move', 4, True)], fit=('length', 150)),
     'turret':   dict(fw=224, fh=192, ax=112, ay=132, dirs=16, angle='ground', anims=[('aim', 1, True), ('fire', 2, False)], fit=('length', 150)),
@@ -95,7 +95,8 @@ def demo_model(kind):
     """A tiny test model so the pipeline can be tried without art: a trooper with walk/shoot/die, or a tank."""
     for ob in list(bpy.data.objects): bpy.data.objects.remove(ob, do_unlink=True)
     def mat(name, rgb, emit=0.0):
-        m = bpy.data.materials.new(name); m.use_nodes = True
+        m = bpy.data.materials.new(name)
+        if getattr(m, 'node_tree', None) is None: m.use_nodes = True  # always on in Blender 5+
         b = m.node_tree.nodes.get('Principled BSDF')
         if b:
             b.inputs['Base Color'].default_value = (*rgb, 1)
@@ -131,7 +132,7 @@ def demo_model(kind):
         act = rig.animation_data.action; act.name = name; act.use_fake_user = True
     action('walk', [(1, (0, 0, 0), 0), (5, (0, 0, 0.08), 0), (9, (0, 0, 0), 0), (13, (0, 0, 0.08), 0), (17, (0, 0, 0), 0)])
     action('shoot', [(1, (-0.08, 0, 0), 0), (3, (-0.03, 0, 0), 0), (5, (0, 0, 0), 0)])
-    action('die', [(1, (0, 0, 0), 0), (12, (0, 0, 0.0), math.radians(-88))])
+    action('die', [(1, (0, 0, 0), 0), (6, (0, 0, 0.15), math.radians(-50)), (12, (0, 0, 0.3), math.radians(-88))])
     rig.animation_data.action = None; rig.location = (0, 0, 0); rig.rotation_euler = (0, 0, 0)
     return rig
 
@@ -190,7 +191,8 @@ def main():
     if not rig and o['demo']: rig = bpy.data.objects.get('DemoRig')
 
     # size: fit the model to the size the game draws it at, unless --ppu is given
-    lo, hi = mesh_bounds(visible)
+    # hull and turret sheets must share one scale, so tanks are always sized by the whole model
+    lo, hi = mesh_bounds(model if o['type'] in ('tank', 'turret') else visible)
     if o['ppu']: ppu = o['ppu']
     else:
         kind, target = spec['fit']
@@ -222,18 +224,23 @@ def main():
     if o['light']:
         for ob in scene.objects:
             if ob.type == 'LIGHT': ob.hide_render = True
-        def sun(name, d, energy):
+        def sun(name, d, energy, shadow=True):
             ld = bpy.data.lights.new(name, 'SUN'); ld.energy = energy
+            try: ld.use_shadow = shadow
+            except Exception: pass
             ob = bpy.data.objects.new(name, ld); scene.collection.objects.link(ob)
             ob.rotation_euler = Vector(d).normalized().to_track_quat('-Z', 'Y').to_euler()
             return ob
-        sun('SpriteKey', (1.0, -0.7, -1.3), 4.0)
-        fill = sun('SpriteFill', (-0.6, 0.3, -0.5), 0.6)
+        # key light high in the upper left so the ground shadow stays a compact pool under the unit, like the game's
+        key = sun('SpriteKey', (0.55, -0.35, -1.6), 4.0)
+        try: key.data.angle = math.radians(12)  # soft edge
+        except Exception: pass
+        fill = sun('SpriteFill', (-0.6, 0.3, -0.5), 0.6, shadow=False)
         try: fill.data.angle = math.radians(30)
         except Exception: pass
     if scene.world is None: scene.world = bpy.data.worlds.new('SpriteWorld')
     try:
-        scene.world.use_nodes = True
+        if getattr(scene.world, 'node_tree', None) is None: scene.world.use_nodes = True
         bg = scene.world.node_tree.nodes.get('Background')
         if bg: bg.inputs[0].default_value = (0.05, 0.055, 0.07, 1); bg.inputs[1].default_value = 1.0
     except Exception: pass

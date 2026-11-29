@@ -12,7 +12,7 @@ window.BB = window.BB || {};
 (function () {
   // [name, frames, fps, loop]
   const SPEC = {
-    infantry: { fw: 128, fh: 104, ax: 64, ay: 92, bake: 1.6, dirs: 8, anims: [['walk', 8, 10, true], ['shoot', 3, 18, false], ['die', 6, 10, false]],
+    infantry: { fw: 128, fh: 136, ax: 64, ay: 92, bake: 1.6, dirs: 8, anims: [['walk', 8, 10, true], ['shoot', 3, 18, false], ['die', 6, 10, false]],
       angle: 'screen', note: 'Troopers. Angle = where the weapon points on screen.' },
     walker: { fw: 224, fh: 176, ax: 112, ay: 160, bake: 1.6, dirs: 8, anims: [['walk', 6, 8, true], ['shoot', 2, 12, false]],
       angle: 'screen', note: 'Assault walker (paid). Angle = where the cannon points on screen.' },
