@@ -8,17 +8,17 @@ BB.SPRITES = {
   "heavy_helios": {
    "file": "heavy_helios.png",
    "baked": false,
-   "v": 1795987733044
+   "v": 1795988551618
   },
   "medic_helios": {
    "file": "medic_helios.png",
    "baked": false,
-   "v": 1795987794073
+   "v": 1795988622086
   },
   "sniper_helios": {
    "file": "sniper_helios.png",
    "baked": false,
-   "v": 1795987854146
+   "v": 1795988689086
   },
   "walker_helios": {
    "file": "walker_helios.png",
@@ -48,22 +48,22 @@ BB.SPRITES = {
   "trooper_cobalt": {
    "file": "trooper_cobalt.png",
    "baked": false,
-   "v": 1795987693208
+   "v": 1795988505152
   },
   "heavy_cobalt": {
    "file": "heavy_cobalt.png",
    "baked": false,
-   "v": 1795987754157
+   "v": 1795988575760
   },
   "medic_cobalt": {
    "file": "medic_cobalt.png",
    "baked": false,
-   "v": 1795987814519
+   "v": 1795988644275
   },
   "sniper_cobalt": {
    "file": "sniper_cobalt.png",
    "baked": false,
-   "v": 1795987874340
+   "v": 1795988711761
   },
   "walker_cobalt": {
    "file": "walker_cobalt.png",
@@ -93,22 +93,22 @@ BB.SPRITES = {
   "trooper_ashen": {
    "file": "trooper_ashen.png",
    "baked": false,
-   "v": 1795987712962
+   "v": 1795988527749
   },
   "heavy_ashen": {
    "file": "heavy_ashen.png",
    "baked": false,
-   "v": 1795987774168
+   "v": 1795988599649
   },
   "medic_ashen": {
    "file": "medic_ashen.png",
    "baked": false,
-   "v": 1795987834110
+   "v": 1795988666569
   },
   "sniper_ashen": {
    "file": "sniper_ashen.png",
    "baked": false,
-   "v": 1795987894061
+   "v": 1795988734074
   },
   "walker_ashen": {
    "file": "walker_ashen.png",
@@ -138,7 +138,7 @@ BB.SPRITES = {
   "trooper_helios": {
    "file": "trooper_helios.png",
    "baked": false,
-   "v": 1795987672680
+   "v": 1795988482539
   }
  }
 };

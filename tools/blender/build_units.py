@@ -29,26 +29,40 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     MATS.clear()
 
-def mat(name, rgb, metal=0.0, rough=0.5, emit=0.0, alpha=1.0):
-    key = (name, rgb, metal, rough, emit)
+def mat(name, rgb, metal=0.0, rough=0.5, emit=0.0, alpha=1.0, grain=0.0):
+    key = (name, rgb, metal, rough, emit, grain)
     if key in MATS: return MATS[key]
     m = bpy.data.materials.new(name)
     if getattr(m, 'node_tree', None) is None: m.use_nodes = True
-    b = m.node_tree.nodes.get('Principled BSDF')
+    nt = m.node_tree; b = nt.nodes.get('Principled BSDF')
     b.inputs['Base Color'].default_value = (*rgb, 1)
     b.inputs['Metallic'].default_value = metal
     b.inputs['Roughness'].default_value = rough
     if emit:
         k = 'Emission Color' if 'Emission Color' in b.inputs else 'Emission'
         b.inputs[k].default_value = (*rgb, 1); b.inputs['Emission Strength'].default_value = emit
+    if grain:
+        try:
+            # worn surface: fine noise bumps and patchy roughness, plus darkening in creases (ambient occlusion)
+            noise = nt.nodes.new('ShaderNodeTexNoise'); noise.inputs['Scale'].default_value = 55; noise.inputs['Detail'].default_value = 8
+            bump = nt.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.08 * grain; bump.inputs['Distance'].default_value = 0.01
+            nt.links.new(noise.outputs['Fac'], bump.inputs['Height']); nt.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+            mr = nt.nodes.new('ShaderNodeMapRange')
+            mr.inputs['To Min'].default_value = max(0.05, rough - 0.15); mr.inputs['To Max'].default_value = min(1, rough + 0.2)
+            nt.links.new(noise.outputs['Fac'], mr.inputs['Value']); nt.links.new(mr.outputs['Result'], b.inputs['Roughness'])
+            ao = nt.nodes.new('ShaderNodeAmbientOcclusion'); ao.inputs['Distance'].default_value = 0.06
+            ao.inputs['Color'].default_value = (*rgb, 1)
+            nt.links.new(ao.outputs['Color'], b.inputs['Base Color'])
+        except Exception as e:
+            print('build_units: surface grain unavailable:', e)
     MATS[key] = m
     return m
 
 def materials(p):
     return dict(
-        armor=mat('Armor', p['armor'], 0.35, 0.45), armorD=mat('ArmorDark', p['armorD'], 0.3, 0.55),
-        accent=mat('Accent', p['accent'], 0.2, 0.4), cloth=mat('Undersuit', p['cloth'], 0.0, 0.85),
-        metal=mat('Gunmetal', p['metal'], 0.8, 0.35), black=mat('Black', srgb('111214'), 0.5, 0.5),
+        armor=mat('Armor', p['armor'], 0.35, 0.42, grain=1), armorD=mat('ArmorDark', p['armorD'], 0.3, 0.55, grain=1),
+        accent=mat('Accent', p['accent'], 0.2, 0.38, grain=0.6), cloth=mat('Undersuit', p['cloth'], 0.0, 0.85, grain=1.5),
+        metal=mat('Gunmetal', p['metal'], 0.8, 0.35, grain=0.5), black=mat('Black', srgb('111214'), 0.5, 0.5),
         glow=mat('Glow', p['glow'], 0, 0.3, 3.0), flash=mat('Flash', p['flash'], 0, 0.3, 7.0),
         glass=mat('Glass', srgb('0B1016'), 0.9, 0.08), white=mat('White', srgb('D9DDE2'), 0.1, 0.5),
         green=mat('MedGlow', srgb('3DFF8A'), 0, 0.3, 5.0), bone=mat('Bone', srgb('D8CFC0'), 0.0, 0.6),
@@ -75,6 +89,17 @@ def box(name, size, loc=(0, 0, 0), rot=(0, 0, 0), m=None, bevel=0.012, taper=(1,
         for v in bm.verts:
             if v.co.z > 0: v.co.x = v.co.x * taper[0] + shift[0]; v.co.y = v.co.y * taper[1] + shift[1]
     return mk(name, b, loc, rot, m, bevel)
+
+def rbox(name, size, loc=(0, 0, 0), rot=(0, 0, 0), m=None, r=0.03, taper=(1, 1), shift=(0, 0)):
+    """rounded armour panel: smooth-shaded box with a 3-segment bevel and hardened normals"""
+    ob = box(name, size, loc, rot, m, bevel=0, taper=taper, shift=shift)
+    for poly in ob.data.polygons: poly.use_smooth = True
+    try: ob.data.use_auto_smooth = True   # Blender < 4.1
+    except Exception: pass
+    bv = ob.modifiers.new('Bevel', 'BEVEL'); bv.width = min(r, min(size) * 0.45); bv.segments = 3; bv.limit_method = 'ANGLE'
+    try: bv.harden_normals = True
+    except Exception: pass
+    return ob
 
 def cyl(name, r, depth, loc=(0, 0, 0), rot=(0, 0, 0), m=None, r2=None, seg=18, bevel=0.0, smooth=True):
     def b(bm):
@@ -142,6 +167,9 @@ CLASS = {
     'medic': dict(k=1.0, bulk=0.95), 'sniper': dict(k=0.98, bulk=0.9),
 }
 
+def rivets(prefix, pts, m, r=0.012):
+    return [ball(f'{prefix}{i}', r, p, m=m) for i, p in enumerate(pts)]
+
 def infantry(cls, fac):
     p, M = PAL[fac], materials(PAL[fac])
     c = CLASS[cls]; b = c['bulk']
@@ -154,117 +182,179 @@ def infantry(cls, fac):
         ('thigh.R', (0, -0.12, 0.95), (0, -0.12, 0.52), 'pelvis'), ('shin.R', (0, -0.12, 0.52), (0, -0.12, 0.08), 'thigh.R'),
         ('muzzle', (1.0, -0.12, 1.25), (1.1, -0.12, 1.25), 'chest'),
     ])
-    # legs
+    # ---- legs: tapered limbs under armour plates, round knee guards, heavy boots ----
     for s, y in (('L', 0.12), ('R', -0.12)):
+        side = 1 if y > 0 else -1
         attach(arm, 'thigh.' + s,
-               box('Thigh' + s, (0.17 * b, 0.16 * b, 0.44), (0, y, 0.74), m=M['cloth']),
-               box('ThighPlate' + s, (0.06, 0.15 * b, 0.3), (0.09 * b, y, 0.78), m=M['armorD']))
+               cyl('Thigh' + s, 0.07 * b, 0.46, (0, y, 0.74), m=M['cloth'], r2=0.092 * b),
+               rbox('ThighPlate' + s, (0.07, 0.15 * b, 0.3), (0.075 * b, y, 0.77), (0, -4, 0), m=M['armorD'], r=0.03),
+               rbox('ThighSide' + s, (0.16, 0.035, 0.2), (0.0, y + side * 0.075 * b, 0.8), m=M['armor'], r=0.015),
+               *rivets('ThighRivet' + s, [(0.11 * b, y + 0.05, 0.86), (0.11 * b, y - 0.05, 0.86)], M['metal'], 0.01))
         attach(arm, 'shin.' + s,
-               box('Shin' + s, (0.15 * b, 0.14 * b, 0.42), (0.0, y, 0.3), m=M['armorD'], taper=(1.15, 1.1)),
-               box('ShinGuard' + s, (0.05, 0.13 * b, 0.32), (0.08 * b, y, 0.32), m=M['armor']),
-               box('Knee' + s, (0.1, 0.15 * b, 0.12), (0.08 * b, y, 0.52), m=M['accent'] if cls == 'heavy' else M['armor']),
-               box('Boot' + s, (0.3, 0.15 * b, 0.11), (0.05, y, 0.055), m=M['black'], taper=(0.85, 1)))
-    # hips, torso
-    attach(arm, 'pelvis',
-           box('Belt', (0.26 * b, 0.38 * b, 0.14), (0, 0, 0.99), m=M['metal']),
-           *[box(f'Pouch{i}', (0.08, 0.08, 0.1), (0.14 * b, y, 0.98), m=M['armorD']) for i, y in enumerate((-0.12, 0.0, 0.12))],
-           box('Abdomen', (0.22 * b, 0.3 * b, 0.16), (0, 0, 1.12), m=M['cloth']))
-    chest = box('Chest', (0.36 * b, 0.5 * b, 0.38), (0.01, 0, 1.33), m=M['armor'], taper=(0.92, 1.1), bevel=0.03)
-    plate = box('ChestPlate', (0.05, 0.3 * b, 0.22), (0.17 * b, 0, 1.36), m=M['armorD'], taper=(1, 0.85))
-    light = box('ChestLight', (0.02, 0.06, 0.025), (0.2 * b, 0.08, 1.42), m=M['glow'], bevel=0)
-    stripe = box('Stripe', (0.33 * b, 0.05, 0.36), (0.01, 0.17 * b, 1.33), m=M['accent'], bevel=0.005)
-    # layered pauldrons: a big angled plate over a smaller dark one
-    pads = []
-    for s, y, t in (('L', 0.3, -1), ('R', -0.3, 1)):
-        pads += [box('Pauldron' + s, (0.3 * b, 0.22 * b, 0.13), (0.0, y * b, 1.5), (t * 22, 0, 0), m=M['accent'], taper=(0.75, 0.7), bevel=0.035),
-                 box('PauldronEdge' + s, (0.31 * b, 0.05, 0.05), (0.0, (y + 0.1 * (-t)) * b, 1.47), (t * 22, 0, 0), m=M['armorD'], bevel=0.01),
-                 box('PauldronLow' + s, (0.24 * b, 0.18 * b, 0.1), (0.0, (y - 0.02 * t) * b, 1.39), (t * 30, 0, 0), m=M['armorD'], taper=(0.8, 0.8), bevel=0.02)]
-    neck = cyl('Neck', 0.07, 0.12, (0, 0, 1.53), m=M['cloth'])
-    # backpack by class
+               cyl('Calf' + s, 0.058 * b, 0.42, (0, y, 0.3), m=M['cloth'], r2=0.07 * b),
+               rbox('ShinGuard' + s, (0.075, 0.14 * b, 0.34), (0.06 * b, y, 0.31), m=M['armor'], r=0.03, taper=(1, 0.85)),
+               rbox('ShinRidge' + s, (0.03, 0.03, 0.26), (0.1 * b, y, 0.32), m=M['armorD'], r=0.01),
+               rbox('Knee' + s, (0.11, 0.15 * b, 0.13), (0.085 * b, y, 0.52), m=M['accent'] if cls == 'heavy' else M['armorD'], r=0.045),
+               rbox('Boot' + s, (0.3, 0.15 * b, 0.12), (0.04, y, 0.07), m=M['black'], r=0.035, taper=(0.85, 1)),
+               rbox('ToeCap' + s, (0.11, 0.145 * b, 0.09), (0.16, y, 0.055), m=M['metal'], r=0.03),
+               box('Sole' + s, (0.32, 0.16 * b, 0.03), (0.05, y, 0.015), m=M['cloth'], bevel=0.008))
+    # ---- hips: belt with buckle, pouches, holster, segmented abdomen ----
+    hips = [rbox('Belt', (0.27 * b, 0.4 * b, 0.11), (0, 0, 0.99), m=M['metal'], r=0.03),
+            rbox('Buckle', (0.03, 0.1, 0.06), (0.14 * b, 0, 0.99), m=M['glow'], r=0.01),
+            *[rbox(f'Pouch{i}', (0.08, 0.085, 0.1), (0.13 * b * math.cos(a), 0.2 * b * math.sin(a), 0.97), (0, 0, math.degrees(a)), m=M['armorD'], r=0.02)
+              for i, a in enumerate((0.75, 1.25, -0.75, -1.25))],
+            rbox('Holster', (0.07, 0.05, 0.2), (0.02, -0.22 * b, 0.86), m=M['black'], r=0.02),
+            box('PistolGrip', (0.04, 0.03, 0.08), (-0.01, -0.22 * b, 0.98), (0, -15, 0), m=M['metal']),
+            *[rbox(f'AbBand{i}', (0.21 * b, 0.3 * b, 0.045), (0.005, 0, 1.065 + i * 0.045), m=M['armorD'] if i % 2 else M['cloth'], r=0.015) for i in range(3)]]
+    attach(arm, 'pelvis', *hips)
+    # ---- torso: core, twin breastplates, collar, back plate ----
+    torso = [rbox('ChestCore', (0.34 * b, 0.48 * b, 0.34), (0.0, 0, 1.33), m=M['armorD'], r=0.05),
+             rbox('BreastL', (0.08, 0.21 * b, 0.23), (0.155 * b, 0.105 * b, 1.37), (8, -10, 0), m=M['armor'], r=0.035),
+             rbox('BreastR', (0.08, 0.21 * b, 0.23), (0.155 * b, -0.105 * b, 1.37), (-8, -10, 0), m=M['armor'], r=0.035),
+             rbox('Sternum', (0.025, 0.035, 0.14), (0.2 * b, 0, 1.36), m=M['glow'], r=0.008),
+             rbox('ChestStripe', (0.085, 0.035, 0.22), (0.16 * b, 0.19 * b, 1.37), (8, -10, 0), m=M['accent'], r=0.01),
+             cyl('Collar', 0.145 * b, 0.08, (0, 0, 1.52), m=M['armor'], r2=0.12 * b),
+             rbox('BackPlate', (0.06, 0.42 * b, 0.3), (-0.175 * b, 0, 1.35), m=M['armor'], r=0.03),
+             cyl('Neck', 0.065, 0.12, (0, 0, 1.56), m=M['cloth'])]
+    if cls in ('trooper', 'heavy'):  # grenades on a chest strap
+        torso += [rbox('Strap', (0.03, 0.06, 0.36), (0.18 * b, -0.02, 1.28), (35, 0, 0), m=M['black'], r=0.01),
+                  ball('GrenadeA', 0.035, (0.2 * b, -0.12, 1.22), m=M['metal']), ball('GrenadeB', 0.035, (0.2 * b, -0.04, 1.3), m=M['metal']),
+                  cyl('GrenadeRingA', 0.02, 0.01, (0.2 * b, -0.12, 1.255), m=M['accent'])]
+    # ---- pauldrons: big rounded plate, trim, lower plate, rivets, faction emblem ----
+    for s, y, t in (('L', 0.31, -1), ('R', -0.31, 1)):
+        torso += [rbox('Pauldron' + s, (0.32 * b, 0.25 * b, 0.15), (0.0, y * b, 1.5), (t * 24, 0, 0), m=M['accent'], r=0.06, taper=(0.82, 0.78)),
+                  rbox('PauldronTrim' + s, (0.34 * b, 0.045, 0.05), (0.0, (y - 0.11 * t) * b, 1.455), (t * 24, 0, 0), m=M['armorD'], r=0.015),
+                  rbox('PauldronLow' + s, (0.26 * b, 0.2 * b, 0.1), (0.0, (y - 0.01 * t) * b, 1.39), (t * 32, 0, 0), m=M['armorD'], r=0.035, taper=(0.85, 0.85)),
+                  *rivets('PauldronRivet' + s, [(0.12 * b, (y + 0.03 * -t) * b, 1.545), (-0.12 * b, (y + 0.03 * -t) * b, 1.545)], M['metal'])]
+    torso.append(cyl('Emblem', 0.055, 0.012, (0.0, 0.43 * b, 1.475), (90 - 24, 0, 0), m=M['white'] if fac != 'ashen' else M['bone']))
+    # ---- backpack by class ----
     if cls == 'medic':
-        pack = [box('Pack', (0.16, 0.3, 0.34), (-0.22, 0, 1.33), m=M['white'], bevel=0.02),
-                box('CrossV', (0.01, 0.06, 0.2), (-0.305, 0, 1.33), m=M['green'], bevel=0), box('CrossH', (0.01, 0.2, 0.06), (-0.305, 0, 1.33), m=M['green'], bevel=0)]
+        pack = [rbox('Pack', (0.17, 0.32, 0.36), (-0.24, 0, 1.33), m=M['white'], r=0.05),
+                rbox('CrossV', (0.012, 0.065, 0.2), (-0.327, 0, 1.34), m=M['green'], r=0.005), rbox('CrossH', (0.012, 0.2, 0.065), (-0.327, 0, 1.34), m=M['green'], r=0.005),
+                cyl('Tube', 0.012, 0.5, (-0.08, -0.22, 1.25), (0, 60, -30), m=M['green']),
+                cyl('Canister', 0.04, 0.2, (-0.22, 0.2, 1.3), m=M['metal'])]
     elif cls == 'heavy':
-        pack = [cyl('AmmoDrum', 0.15, 0.32, (-0.25, 0, 1.3), (90, 0, 0), m=M['armorD']), box('PackFrame', (0.1, 0.4, 0.4), (-0.19, 0, 1.33), m=M['metal']),
-                cyl('Feed', 0.025, 0.5, (0.05, -0.2, 1.22), (0, 70, -20), m=M['metal'])]
+        pack = [cyl('AmmoDrum', 0.15, 0.34, (-0.26, 0, 1.3), (90, 0, 0), m=M['armorD'], seg=24),
+                cyl('DrumCap', 0.1, 0.36, (-0.26, 0, 1.3), (90, 0, 0), m=M['accent'], seg=24),
+                rbox('PackFrame', (0.1, 0.42, 0.42), (-0.19, 0, 1.33), m=M['metal'], r=0.03),
+                *[box(f'Belt{i}', (0.05, 0.06, 0.035), (-0.12 + i * 0.045, -0.22 - i * 0.012, 1.18 + i * 0.03), (0, -40, -15), m=M['accent'], bevel=0.006) for i in range(5)],
+                cyl('StackL', 0.04, 0.22, (-0.28, 0.16, 1.55), m=M['black']), cyl('StackR', 0.04, 0.22, (-0.28, -0.16, 1.55), m=M['black'])]
     elif cls == 'sniper':
-        pack = [box('Cloak', (0.08, 0.5, 0.55), (-0.2, 0, 1.18), m=M['cloth'], taper=(0.6, 0.8)), box('Roll', (0.12, 0.34, 0.1), (-0.2, 0, 1.47), m=M['armorD'])]
+        pack = [rbox('Cloak', (0.08, 0.5, 0.6), (-0.21, 0, 1.15), m=M['cloth'], r=0.03, taper=(0.6, 0.8)),
+                cyl('Roll', 0.06, 0.38, (-0.22, 0, 1.5), (90, 0, 0), m=M['armorD']),
+                cyl('LongAntenna', 0.005, 0.6, (-0.25, 0.14, 1.78), (0, -6, 0), m=M['black']), ball('AntTip', 0.012, (-0.28, 0.14, 2.08), m=M['glow'])]
     else:
-        pack = [box('Pack', (0.16, 0.34, 0.34), (-0.23, 0, 1.33), m=M['armorD'], bevel=0.02), cyl('Antenna', 0.006, 0.42, (-0.26, 0.13, 1.66), (0, -8, 0), m=M['black']),
-                cyl('ExhaustL', 0.045, 0.16, (-0.31, 0.09, 1.2), m=M['metal']), cyl('ExhaustR', 0.045, 0.16, (-0.31, -0.09, 1.2), m=M['metal']),
-                box('PackLight', (0.01, 0.12, 0.02), (-0.315, 0, 1.44), m=M['glow'], bevel=0)]
-    # arms holding the weapon (rigid with the chest so the aim stays steady)
+        pack = [rbox('Pack', (0.17, 0.34, 0.35), (-0.24, 0, 1.33), m=M['armorD'], r=0.04),
+                *[box(f'Vent{i}', (0.1, 0.24, 0.012), (-0.24, 0, 1.52 + i * 0.002), m=M['black'], bevel=0) for i in range(1)],
+                *[box(f'VentSlat{i}', (0.012, 0.24, 0.02), (-0.28 + i * 0.03, 0, 1.515), m=M['metal'], bevel=0) for i in range(4)],
+                cyl('ExhaustL', 0.045, 0.16, (-0.32, 0.09, 1.2), m=M['metal']), cyl('ExhaustR', 0.045, 0.16, (-0.32, -0.09, 1.2), m=M['metal']),
+                box('PackLight', (0.01, 0.12, 0.02), (-0.326, 0, 1.44), m=M['glow'], bevel=0),
+                cyl('Antenna', 0.006, 0.42, (-0.27, 0.13, 1.68), (0, -8, 0), m=M['black'])]
+    # ---- arms (rigid with the chest so the aim is steady): sleeves, elbow pads, armoured bracers, gloves ----
     gy, gz = -0.12, 1.25
     arms = [
-        box('UpperArmR', (0.3, 0.11, 0.11), (0.08, -0.28 * b, 1.3), (0, 38, 12), m=M['cloth']),
-        box('ForearmR', (0.3, 0.1, 0.1), (0.24, -0.2, gz - 0.02), (0, -8, 25), m=M['armorD']),
-        box('GloveR', (0.08, 0.08, 0.09), (0.34, gy, gz - 0.04), m=M['black']),
-        box('UpperArmL', (0.32, 0.11, 0.11), (0.1, 0.27 * b, 1.32), (0, 30, -25), m=M['cloth']),
-        box('ForearmL', (0.34, 0.1, 0.1), (0.38, 0.08, gz + 0.0), (0, -5, -38), m=M['armorD']),
-        box('GloveL', (0.08, 0.08, 0.08), (0.55, gy + 0.02, gz + 0.01), m=M['black']),
+        rbox('UpperArmR', (0.3, 0.115, 0.115), (0.08, -0.28 * b, 1.3), (0, 38, 12), m=M['cloth'], r=0.05),
+        ball('ElbowR', 0.055, (0.17, -0.25 * b, 1.2), m=M['armorD']),
+        rbox('ForearmR', (0.3, 0.105, 0.105), (0.24, -0.2, gz - 0.02), (0, -8, 25), m=M['armorD'], r=0.035),
+        rbox('BracerStripR', (0.16, 0.02, 0.02), (0.25, -0.235, gz + 0.02), (0, -8, 25), m=M['glow'], r=0.005),
+        rbox('GloveR', (0.08, 0.08, 0.09), (0.34, gy, gz - 0.04), m=M['black'], r=0.025),
+        rbox('UpperArmL', (0.32, 0.115, 0.115), (0.1, 0.27 * b, 1.32), (0, 30, -25), m=M['cloth'], r=0.05),
+        ball('ElbowL', 0.055, (0.22, 0.2 * b, 1.24), m=M['armorD']),
+        rbox('ForearmL', (0.34, 0.105, 0.105), (0.38, 0.08, gz), (0, -5, -38), m=M['armorD'], r=0.035),
+        rbox('GloveL', (0.08, 0.08, 0.08), (0.55, gy + 0.02, gz + 0.01), m=M['black'], r=0.025),
     ]
-    # weapon by class
+    # ---- weapons ----
     if cls == 'heavy':
-        gun = [cyl('Launcher', 0.085, 0.95, (0.38, -0.2, 1.42), (0, 90, 0), m=M['armorD'], seg=20),
-               cyl('LauncherRing', 0.095, 0.08, (0.15, -0.2, 1.42), (0, 90, 0), m=M['accent']),
-               cyl('LauncherMouth', 0.1, 0.1, (0.86, -0.2, 1.42), (0, 90, 0), m=M['metal']),
-               box('LauncherGrip', (0.06, 0.05, 0.16), (0.32, -0.2, 1.3), m=M['metal']),
-               box('LauncherSight', (0.12, 0.04, 0.06), (0.3, -0.11, 1.5), m=M['metal'])]
+        gun = [cyl('Launcher', 0.085, 0.95, (0.38, -0.2, 1.42), (0, 90, 0), m=M['armorD'], seg=24),
+               *[cyl(f'LauncherRib{i}', 0.092, 0.03, (0.05 + i * 0.12, -0.2, 1.42), (0, 90, 0), m=M['metal'], seg=24) for i in range(4)],
+               cyl('LauncherRing', 0.096, 0.08, (0.6, -0.2, 1.42), (0, 90, 0), m=M['accent'], seg=24),
+               cyl('LauncherMouth', 0.1, 0.12, (0.86, -0.2, 1.42), (0, 90, 0), m=M['metal'], seg=24),
+               cyl('LauncherBack', 0.07, 0.12, (-0.12, -0.2, 1.42), (0, 90, 0), m=M['black'], r2=0.1),
+               rbox('LauncherGrip', (0.06, 0.05, 0.16), (0.32, -0.2, 1.3), m=M['metal'], r=0.015),
+               rbox('LauncherSight', (0.14, 0.05, 0.07), (0.3, -0.1, 1.5), m=M['metal'], r=0.015),
+               ball('LauncherLens', 0.02, (0.375, -0.1, 1.5), m=M['glow'])]
         tip = (0.95, -0.2, 1.42)
     elif cls == 'sniper':
-        gun = [box('Stock', (0.22, 0.05, 0.1), (0.2, gy, gz - 0.01), m=M['metal'], taper=(1, 1), shift=(0, 0)),
-               box('Receiver', (0.3, 0.06, 0.08), (0.42, gy, gz), m=M['armorD']),
-               cyl('Barrel', 0.018, 0.55, (0.83, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10),
-               cyl('Scope', 0.035, 0.26, (0.45, gy, gz + 0.09), (0, 90, 0), m=M['black']),
-               cyl('ScopeLens', 0.03, 0.01, (0.585, gy, gz + 0.09), (0, 90, 0), m=M['glow']),
-               box('Bipod', (0.02, 0.1, 0.12), (0.92, gy, gz - 0.06), m=M['black'])]
-        tip = (1.12, gy, gz + 0.01)
+        gun = [rbox('Stock', (0.24, 0.05, 0.11), (0.18, gy, gz - 0.015), m=M['metal'], r=0.02, taper=(1, 1)),
+               rbox('CheekRest', (0.1, 0.05, 0.03), (0.2, gy, gz + 0.05), m=M['armorD'], r=0.01),
+               rbox('Receiver', (0.32, 0.065, 0.09), (0.43, gy, gz), m=M['armorD'], r=0.02),
+               cyl('BarrelShroud', 0.03, 0.3, (0.73, gy, gz + 0.01), (0, 90, 0), m=M['metal'], seg=12),
+               cyl('Barrel', 0.016, 0.32, (0.98, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10),
+               cyl('Brake', 0.025, 0.06, (1.13, gy, gz + 0.01), (0, 90, 0), m=M['metal'], seg=10),
+               cyl('Scope', 0.038, 0.3, (0.45, gy, gz + 0.095), (0, 90, 0), m=M['black'], seg=16),
+               cyl('ScopeHood', 0.045, 0.06, (0.6, gy, gz + 0.095), (0, 90, 0), m=M['armorD'], seg=16),
+               cyl('ScopeLens', 0.032, 0.01, (0.632, gy, gz + 0.095), (0, 90, 0), m=M['glow']),
+               cyl('BipodA', 0.008, 0.16, (0.95, gy + 0.04, gz - 0.07), (25, 15, 0), m=M['black'], seg=6),
+               cyl('BipodB', 0.008, 0.16, (0.95, gy - 0.04, gz - 0.07), (-25, 15, 0), m=M['black'], seg=6)]
+        tip = (1.17, gy, gz + 0.01)
     elif cls == 'medic':
-        gun = [box('SMG', (0.3, 0.06, 0.1), (0.46, gy, gz), m=M['metal']), box('SMGMag', (0.05, 0.04, 0.14), (0.44, gy, gz - 0.11), m=M['black']),
-               cyl('SMGBarrel', 0.016, 0.14, (0.67, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10), box('SMGLight', (0.04, 0.03, 0.02), (0.5, gy, gz + 0.06), m=M['green'], bevel=0)]
-        tip = (0.74, gy, gz + 0.01)
+        gun = [rbox('SMG', (0.3, 0.065, 0.1), (0.46, gy, gz), m=M['metal'], r=0.02),
+               rbox('SMGMag', (0.05, 0.04, 0.15), (0.44, gy, gz - 0.11), (0, -8, 0), m=M['black'], r=0.01),
+               cyl('SMGBarrel', 0.018, 0.14, (0.67, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10),
+               cyl('Injector', 0.025, 0.16, (0.55, gy, gz - 0.06), (0, 90, 0), m=M['white'], seg=10),
+               ball('InjectorTip', 0.02, (0.64, gy, gz - 0.06), m=M['green']),
+               box('SMGLight', (0.04, 0.03, 0.02), (0.5, gy, gz + 0.06), m=M['green'], bevel=0)]
+        tip = (0.75, gy, gz + 0.01)
     else:
-        gun = [box('Stock', (0.18, 0.05, 0.11), (0.22, gy, gz - 0.02), m=M['metal']),
-               box('Receiver', (0.34, 0.07, 0.11), (0.47, gy, gz), m=M['armorD']),
-               box('Rail', (0.2, 0.04, 0.02), (0.47, gy, gz + 0.065), m=M['black']),
-               box('Sight', (0.06, 0.04, 0.05), (0.44, gy, gz + 0.09), m=M['black']),
-               box('Mag', (0.06, 0.05, 0.16), (0.5, gy, gz - 0.12), (0, -12, 0), m=M['black']),
-               cyl('Barrel', 0.02, 0.26, (0.76, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10),
-               box('GunStripe', (0.06, 0.075, 0.112), (0.36, gy, gz), m=M['accent'], bevel=0.004)]
-        tip = (0.9, gy, gz + 0.01)
+        gun = [rbox('Stock', (0.2, 0.05, 0.11), (0.21, gy, gz - 0.02), m=M['metal'], r=0.02, taper=(0.8, 1)),
+               rbox('Receiver', (0.3, 0.07, 0.11), (0.44, gy, gz), m=M['armorD'], r=0.02),
+               rbox('Handguard', (0.2, 0.075, 0.09), (0.66, gy, gz + 0.005), m=M['metal'], r=0.02),
+               *[box(f'Slot{i}', (0.03, 0.078, 0.02), (0.6 + i * 0.05, gy, gz + 0.005), m=M['black'], bevel=0) for i in range(3)],
+               rbox('Rail', (0.24, 0.04, 0.02), (0.5, gy, gz + 0.065), m=M['black'], r=0.005),
+               cyl('Optic', 0.028, 0.12, (0.44, gy, gz + 0.1), (0, 90, 0), m=M['black'], seg=12),
+               cyl('OpticLens', 0.022, 0.008, (0.502, gy, gz + 0.1), (0, 90, 0), m=M['glow']),
+               rbox('Mag', (0.06, 0.05, 0.17), (0.5, gy, gz - 0.12), (0, -14, 0), m=M['black'], r=0.012),
+               rbox('Grip', (0.05, 0.045, 0.1), (0.36, gy, gz - 0.09), (0, 15, 0), m=M['black'], r=0.012),
+               cyl('Barrel', 0.02, 0.16, (0.84, gy, gz + 0.01), (0, 90, 0), m=M['black'], seg=10),
+               cyl('Brake', 0.028, 0.06, (0.93, gy, gz + 0.01), (0, 90, 0), m=M['metal'], seg=10),
+               rbox('GunStripe', (0.06, 0.076, 0.112), (0.35, gy, gz), m=M['accent'], r=0.006)]
+        tip = (0.97, gy, gz + 0.01)
     if fac == 'cobalt':  # energy weapons: a glowing coil along the barrel
-        gun.append(box('Coil', (0.3 if cls != 'heavy' else 0.6, 0.012, 0.012), (tip[0] - 0.25, tip[1] + 0.04, tip[2] + 0.04), m=M['glow'], bevel=0))
-    # head by faction
+        gun.append(box('Coil', (0.3 if cls != 'heavy' else 0.6, 0.012, 0.012), (tip[0] - 0.25, tip[1] + 0.045, tip[2] + 0.045), m=M['glow'], bevel=0))
+    # ---- heads by faction ----
     hz = 1.69
     if fac == 'helios':
         head = [ball('Helmet', 0.165, (0, 0, hz + 0.01), scale=(1.12, 1.0, 0.95), m=M['armor']),
-                box('Crest', (0.3, 0.05, 0.06), (-0.01, 0, hz + 0.16), m=M['accent'], taper=(0.7, 1), bevel=0.015),
-                box('VisorFrame', (0.08, 0.31, 0.11), (0.12, 0, hz - 0.005), m=M['armorD'], taper=(0.8, 0.95), bevel=0.02),
-                box('Visor', (0.03, 0.27, 0.06), (0.16, 0, hz), m=M['glow'], bevel=0.008),
-                box('Chin', (0.12, 0.2, 0.08), (0.1, 0, hz - 0.1), m=M['armorD'], taper=(0.7, 0.8)),
-                cyl('EarL', 0.06, 0.05, (0, 0.17, hz), (90, 0, 0), m=M['metal']), cyl('EarR', 0.06, 0.05, (0, -0.17, hz), (90, 0, 0), m=M['metal']),
-                box('Comms', (0.03, 0.03, 0.14), (-0.02, 0.19, hz + 0.08), m=M['black'])]
+                rbox('Crest', (0.32, 0.045, 0.07), (-0.01, 0, hz + 0.16), m=M['accent'], r=0.02, taper=(0.7, 1)),
+                rbox('Mask', (0.09, 0.22, 0.17), (0.115, 0, hz - 0.04), m=M['armorD'], r=0.045, taper=(0.7, 0.8)),
+                rbox('VisorC', (0.035, 0.12, 0.055), (0.158, 0, hz + 0.005), m=M['glow'], r=0.012),
+                rbox('VisorL', (0.035, 0.09, 0.05), (0.13, 0.095, hz + 0.005), (0, 0, 38), m=M['glow'], r=0.012),
+                rbox('VisorR', (0.035, 0.09, 0.05), (0.13, -0.095, hz + 0.005), (0, 0, -38), m=M['glow'], r=0.012),
+                *[box(f'Grill{i}', (0.012, 0.09, 0.01), (0.16, 0, hz - 0.07 - i * 0.022), m=M['black'], bevel=0) for i in range(3)],
+                cyl('EarL', 0.045, 0.04, (0, 0.175, hz), (90, 0, 0), m=M['armorD']), cyl('EarR', 0.045, 0.04, (0, -0.175, hz), (90, 0, 0), m=M['armorD']),
+                cyl('Comms', 0.01, 0.16, (-0.02, 0.19, hz + 0.1), m=M['black'])]
     elif fac == 'cobalt':
-        head = [box('Head', (0.24, 0.2, 0.26), (0, 0, hz), m=M['armor'], taper=(0.8, 0.85), bevel=0.02),
-                box('Faceplate', (0.04, 0.16, 0.18), (0.12, 0, hz - 0.01), m=M['black'], taper=(1, 0.8)),
-                ball('Eye', 0.045, (0.14, 0, hz + 0.01), m=M['glow']),
+        head = [rbox('Head', (0.24, 0.19, 0.27), (0, 0, hz), m=M['armor'], r=0.05, taper=(0.75, 0.8)),
+                rbox('Faceplate', (0.05, 0.15, 0.19), (0.115, 0, hz - 0.01), m=M['black'], r=0.02, taper=(1, 0.8)),
+                cyl('EyeRing', 0.062, 0.03, (0.13, 0, hz + 0.01), (0, 90, 0), m=M['metal']),
+                ball('Eye', 0.048, (0.142, 0, hz + 0.01), m=M['glow']),
+                *[rbox(f'Slit{s}', (0.07, 0.012, 0.016), (0.03, sy * 0.1, hz - 0.02 + k * 0.03), m=M['glow'], r=0.004) for s, sy in (('L', 1), ('R', -1)) for k in range(2)],
+                rbox('CheekL', (0.12, 0.03, 0.12), (0.03, 0.105, hz - 0.05), m=M['armorD'], r=0.015),
+                rbox('CheekR', (0.12, 0.03, 0.12), (0.03, -0.105, hz - 0.05), m=M['armorD'], r=0.015),
                 cyl('Antenna', 0.008, 0.26, (-0.05, 0.07, hz + 0.24), (12, -10, 0), m=M['black']),
-                ball('AntennaTip', 0.016, (-0.07, 0.1, hz + 0.37), m=M['glow'])]
+                ball('AntennaTip', 0.016, (-0.07, 0.1, hz + 0.37), m=M['glow']),
+                cyl('CableL', 0.015, 0.16, (-0.05, 0.05, hz - 0.17), (0, 20, 0), m=M['black']),
+                cyl('CableR', 0.015, 0.16, (-0.05, -0.05, hz - 0.17), (0, 20, 0), m=M['black'])]
     else:
-        head = [ball('Helmet', 0.16, (0, 0, hz), scale=(1.0, 0.92, 1.0), m=M['armor']),
-                box('Jaw', (0.09, 0.18, 0.1), (0.11, 0, hz - 0.07), m=M['black'], taper=(0.8, 0.8)),
-                box('Slit', (0.04, 0.16, 0.025), (0.14, 0, hz + 0.02), m=M['glow'], bevel=0),
-                cyl('HornL', 0.045, 0.3, (-0.03, 0.12, hz + 0.18), (-35, -25, 0), m=M['bone'], r2=0.005),
-                cyl('HornR', 0.045, 0.3, (-0.03, -0.12, hz + 0.18), (35, -25, 0), m=M['bone'], r2=0.005)]
-    flash = cyl('MuzzleFlash', 0.07, 0.25, (tip[0] + 0.12, tip[1], tip[2]), (0, 90, 0), m=M['flash'], r2=0.0, seg=8)
-    attach(arm, 'chest', chest, plate, light, stripe, *pads, neck, *pack, *arms, *gun)
+        head = [ball('Helmet', 0.162, (0, 0, hz), scale=(1.0, 0.94, 1.0), m=M['armor']),
+                rbox('Skull', (0.08, 0.19, 0.17), (0.125, 0, hz - 0.02), m=M['bone'], r=0.05, taper=(0.75, 0.8)),
+                ball('EyeL', 0.024, (0.16, 0.05, hz + 0.02), m=M['glow']), ball('EyeR', 0.024, (0.16, -0.05, hz + 0.02), m=M['glow']),
+                *[box(f'Tooth{i}', (0.015, 0.014, 0.04), (0.165, -0.045 + i * 0.03, hz - 0.08), m=M['black'], bevel=0) for i in range(4)],
+                *[cyl(f'Mohawk{i}', 0.03, 0.1, (0.06 - i * 0.07, 0, hz + 0.18 - i * 0.005), (0, -15, 0), m=M['accent'], r2=0.0, seg=8) for i in range(3)]]
+        for s, sy in (('L', 1), ('R', -1)):
+            head += [cyl('HornBase' + s, 0.048, 0.18, (-0.01, sy * 0.13, hz + 0.12), (-sy * 40, -20, 0), m=M['bone'], r2=0.03),
+                     cyl('HornTip' + s, 0.03, 0.18, (-0.06, sy * 0.21, hz + 0.24), (-sy * 15, -50, 0), m=M['bone'], r2=0.0)]
+    # ---- muzzle flash: a cone plus a crossed star, on the muzzle bone ----
+    flash = [cyl('MuzzleFlash', 0.07, 0.25, (tip[0] + 0.12, tip[1], tip[2]), (0, 90, 0), m=M['flash'], r2=0.0, seg=8),
+             box('FlashStarA', (0.22, 0.012, 0.16), (tip[0] + 0.06, tip[1], tip[2]), m=M['flash'], bevel=0, taper=(0.2, 1)),
+             box('FlashStarB', (0.22, 0.16, 0.012), (tip[0] + 0.06, tip[1], tip[2]), m=M['flash'], bevel=0)]
+    attach(arm, 'chest', *torso, *pack, *arms, *gun)
     attach(arm, 'head', *head)
-    # the flash lives on the muzzle bone, which sits at the barrel tip and is scaled to nothing except when firing
     bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
     eb = arm.data.edit_bones['muzzle']; eb.head = tip; eb.tail = (tip[0] + 0.1, tip[1], tip[2])
     bpy.ops.object.mode_set(mode='OBJECT')
     for pb in arm.pose.bones: pb.rotation_mode = 'QUATERNION'
-    attach(arm, 'muzzle', flash)
+    attach(arm, 'muzzle', *flash)
     if c['k'] != 1.0:
         arm.scale = (c['k'],) * 3
 
@@ -273,21 +363,23 @@ def infantry(cls, fac):
         def f(a):
             s = math.sin(ph)
             rot(a, 'thigh.L', (0, 1, 0), 26 * s); rot(a, 'thigh.R', (0, 1, 0), -26 * s)
-            rot(a, 'shin.L', (0, 1, 0), 10 + 30 * max(0, s)); rot(a, 'shin.R', (0, 1, 0), 10 + 30 * max(0, -s))
+            rot(a, 'shin.L', (0, 1, 0), 10 + 32 * max(0, s)); rot(a, 'shin.R', (0, 1, 0), 10 + 32 * max(0, -s))
             move(a, 'root', (0, 0, 0.035 * abs(math.cos(ph)) - 0.02))
-            rot(a, 'chest', (0, 0, 1), 4 * s)
+            pb = a.pose.bones['chest']; Mi = pb.bone.matrix_local.to_3x3().inverted()   # twist + forward lean, in the bone's own axes
+            pb.rotation_quaternion = Quaternion((Mi @ Vector((0, 0, 1))).normalized(), math.radians(4 * s)) @ Quaternion((Mi @ Vector((0, 1, 0))).normalized(), math.radians(5))
+            rot(a, 'head', (0, 1, 0), -3 + 2 * abs(math.cos(ph)))
         return f
     action(arm, 'walk', [(1 + i * 2, walk_pose(i / 8 * 2 * math.pi)) for i in range(9)], hid)
     def shoot(kick, fl):
         def f(a):
-            move(a, 'chest', (-0.04 * kick, 0, 0)); rot(a, 'chest', (0, 1, 0), -3 * kick)
+            move(a, 'chest', (-0.04 * kick, 0, 0)); rot(a, 'chest', (0, 1, 0), -3 * kick); rot(a, 'head', (0, 1, 0), -2 * kick)
             s = 1.0 * fl + 0.001; a.pose.bones['muzzle'].scale = (s, s * (0.8 + 0.4 * fl), s)
         return f
     action(arm, 'shoot', [(1, shoot(1, 1)), (3, shoot(0.6, 0.55)), (5, shoot(0.2, 0.0))], hid)
     def die(t):
         def f(a):
             e = t * t * (3 - 2 * t)
-            rot(a, 'root', (0, 1, 0), -86 * e); move(a, 'root', (0, 0, 0.17 * e))
+            rot(a, 'root', (0, 1, 0), -86 * e); move(a, 'root', (0, 0, 0.19 * e))
             rot(a, 'thigh.L', (0, 1, 0), -20 * e); rot(a, 'shin.L', (0, 1, 0), 45 * e)
             rot(a, 'head', (0, 1, 0), -15 * e); rot(a, 'chest', (1, 0, 0), 8 * e)
         return f
