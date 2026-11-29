@@ -281,13 +281,15 @@
     if (VEH[t.kind]) {
       const big = t.kind === 'walker' ? 2.4 : 2;
       fx.explode(t.x, t.y, big, '#ff8a2a'); if (t.kind === 'air') fx.explode(t.x, t.y, 1.2, '#ff8a2a');
+      fx.groundFire(t.x, t.y, t.kind === 'walker' ? 55 : 45, 14);
+      for (let k = 0; k < 4; k++) setTimeout(() => fx.pop(t.x + R(-40, 40), t.y + R(-30, 30), 0.6), 300 + k * 350 + Math.random() * 200); // ammo cooking off
       sfx.boom(2);
       if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color);
       if (fx.ground) W.scorch(fx.ground, t.x, t.y, 60, 0.8);
       G.focusOn(t.x, t.y, 2, 3);
     } else {
       G.corpses.push({ x: t.x, y: t.y, f: t.f, cls: t.cls, aim: t.aim, t: G.t }); if (G.corpses.length > 160) G.corpses.shift();
-      fx.sparks(t.x, t.y, 14, 6, '#ffd27a', 140); fx.smoke(t.x, t.y, 8, 2, 8, 0.4); if (fx.ground) W.scorch(fx.ground, t.x, t.y, 10, 0.35); }
+      fx.sparks(t.x, t.y, 14, 6, '#ffd27a', 140); fx.smoke(t.x, t.y, 8, 2, 8, 0.6); fx.impact(t.x, t.y, 0, '#d8c8a0', false); if (fx.ground) W.scorch(fx.ground, t.x, t.y, 10, 0.35); }
     const sf = src ? src.f : -1;
     if (sf >= 0 && sf !== t.f && G.state === 'war') { G.side[sf].score += VEH[t.kind] ? 5 : 1; G.side[sf].kills++; }
     const killer = src && (src.owner ? src.owner.name : src.name);
@@ -341,8 +343,8 @@
     u.muzzle = 1;
     hot(u.x, u.y, 0.15);
     if (hit) {
-      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.sparks(ex, ey, ez, 2, WEAPON_COL[u.f], 120); }
-    } else if (Math.random() < 0.3) fx.part('smoke', ex, ey, 0, { vz: 20, life: 0.5, size: 4, col: 0.6 });
+      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.impact(ex, ey, ez, VEH[target.kind] ? '#ffe0a0' : WEAPON_COL[u.f], true); if (u.f === 1 && Math.random() < 0.3) fx.arc(ex, ey, ez, 22, WEAPON_COL[1], 1, 0.12); }
+    } else if (Math.random() < 0.55) fx.impact(ex, ey, 0, WEAPON_COL[u.f], false);
     return hit;
   }
   function launch(u, tx, ty, kind, dmg, rad, air = false) {
@@ -616,7 +618,10 @@
       const st = Math.floor(u.walk / Math.PI);
       if (st !== u.stepT) { u.stepT = st; fx.shake(0.04); sfx.stomp(); fx.smoke(u.x, u.y, 0, 1, 10, 0.5); }
     }
-    if (u.kind === 'tank' && u.moving && Math.random() < 0.2) fx.part('smoke', u.x - Math.cos(u.heading) * 34, u.y - Math.sin(u.heading) * 34, 6, { vz: 12, life: 1, size: 6, col: 0.4 });
+    if (u.kind === 'tank' && u.moving && Math.random() < 0.25) {
+      fx.part('puff', u.x - Math.cos(u.heading) * 120, u.y - Math.sin(u.heading) * 120, 4, { vz: 10, vx: -Math.cos(u.heading) * 20, vy: -Math.sin(u.heading) * 20, life: 1.4, size: 16, shade: 3, grow: 1.8, alpha: 0.35, flat: true });
+      if (Math.random() < 0.4) fx.part('puff', u.x - Math.cos(u.heading) * 100, u.y - Math.sin(u.heading) * 100, 60, { vz: 30, life: 1.2, size: 8, shade: 0, grow: 2, alpha: 0.5 });
+    }
   }
 
   function fire(u, dt) {
@@ -694,7 +699,9 @@
       const k = Math.min(1, s.t / s.T);
       s.x = s.sx + (s.tx - s.sx) * k; s.y = s.sy + (s.ty - s.sy) * k;
       s.z = s.arc ? 18 + Math.sin(k * Math.PI) * 120 : s.z0 + (s.z1 + 8 - s.z0) * k;
-      if (Math.random() < 0.5) fx.part('smoke', s.x, s.y, s.z, { life: 0.5, size: s.arc ? 3 : 5, col: 0.7, vz: 5 });
+      if (s.arc) { if (Math.random() < 0.4) fx.part('puff', s.x, s.y, s.z, { life: 0.5, size: 3, shade: 3, grow: 1.5, alpha: 0.4 }); }
+      else { fx.part('puff', s.x, s.y, s.z, { life: R(0.6, 1.1), size: s.src.kind === 'tank' ? 7 : 5, shade: 3, grow: 2.2, alpha: 0.55, vz: 6, vr: R(-1, 1) });
+             if (Math.random() < 0.5) fx.part('flame', s.x, s.y, s.z, { life: 0.12, size: 9 }); }
       if (k >= 1) {
         G.shells.splice(i, 1);
         const big = s.kind === 'grenade' ? 0.9 : s.src.kind === 'tank' ? 1.1 : VEH[s.src.kind] ? 0.9 : 0.6;
@@ -840,12 +847,14 @@
   function updateStrikes(dt) {
     for (let i = G.strikes.length - 1; i >= 0; i--) {
       const s = G.strikes[i]; s.t += dt;
+      if (!s.done && s.big) { fx.charge(s.x, s.y, s.rad, s.t / s.delay, F[s.f].light); if (s.t / s.delay > 0.7 && Math.random() < 0.3) fx.arc(s.x, s.y, 4, s.rad * 0.6, F[s.f].light, 1, 0.15); }
       if (s.t >= s.delay && !s.done) {
         s.done = true;
         fx.beam(s.x, s.y, s.big ? 70 : 34, s.big ? 0.9 : 0.4, F[s.f].light);
         for (let k = 0; k < (s.big ? 5 : 2); k++) fx.explode(s.x + R(-1, 1) * s.rad * 0.5, s.y + R(-1, 1) * s.rad * 0.4, s.big ? 1.6 : 0.9, F[s.f].key === 'cobalt' ? '#4ad8ff' : '#ff9a3a');
         fx.ring(s.x, s.y, 10, s.rad * 1.6, 0.7, 'rgba(255,240,210,', 6);
         if (fx.ground) W.scorch(fx.ground, s.x, s.y, s.rad * 0.9, 0.7);
+        if (s.big) { fx.light(s.x, s.y, s.rad * 2.2, '#ff7a1a', 4); fx.groundFire(s.x, s.y, s.rad * 0.45, 8); fx.arc(s.x, s.y, 6, s.rad, F[s.f].light, 8, 0.4); }
         fx.flash(s.big ? 0.45 : 0.15, F[s.f].light); fx.shake(s.big ? 0.8 : 0.3);
         sfx.beam(s.big); hot(s.x, s.y, s.big ? 25 : 6);
         splash(s.x, s.y, s.rad, s.dmg, s.src, 'orbital', 2.5);
