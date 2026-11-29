@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Blob Brawl — Brand kit</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #160c28; --card: #24163f; --ink: #f3ecff; --muted: #b6a8d6; --pink: #ff6b9a; --gold: #ffd23f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 1280px; margin: 0 auto; padding: 32px 20px 80px; }
+    h1 { font-family: "Lilita One", sans-serif; font-size: 52px; margin: 0; } h1 b { color: var(--pink); font-weight: normal; } h1 span { color: var(--gold); }
+    h2 { font-family: "Lilita One", sans-serif; font-weight: normal; color: var(--gold); margin: 36px 0 6px; font-size: 28px; }
+    .where { color: var(--muted); margin: 0 0 12px; }
+    .grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+    .item { background: var(--card); border-radius: 14px; padding: 12px; }
+    .item canvas { display: block; max-width: 100%; border-radius: 8px; background: repeating-conic-gradient(#2c1f47 0 25%, #221838 0 50%) 0 0 / 16px 16px; }
+    .item .meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+    button { padding: 7px 12px; border-radius: 8px; border: 0; background: var(--pink); color: #fff; font-weight: 700; cursor: pointer; }
+    .controls { background: var(--card); border-radius: 14px; padding: 16px 20px; margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    label { font-weight: 600; display: block; margin-bottom: 4px; }
+    input, textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #4a3a70; background: #120a22; color: var(--ink); font: inherit; }
+    textarea { height: 64px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1><b>BLOB</b> <span>BRAWL</span> brand kit</h1>
+  <p class="where">Every image here is drawn live with the same art as the game. Edit the text, then download what you need. All sizes follow Twitch's upload specs.</p>
+  <div class="controls">
+    <div><label>Channel name (banner)</label><input id="channel" placeholder="YourChannel"></div>
+    <div><label>Bot name (bot banner)</label><input id="bot" value="BonkReferee"></div>
+    <div><label>Schedule line (offline screen)</label><input id="schedule" value="LIVE MON · WED · FRI — 7 PM"></div>
+    <div style="grid-column: span 3"><label>Panel titles (comma separated)</label><textarea id="panels">ABOUT ME, HOW TO PLAY, COMMANDS, POWER-UPS, SUPPORT, SCHEDULE, RULES, SOCIALS</textarea></div>
+    <div><button id="all">Download everything</button> <button id="saveAll" style="background:#4a3a70">Save all to brand/ folder</button> <small id="saveMsg" style="color:var(--muted)"></small></div>
+  </div>
+  <div id="out"></div>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/face.js"></script>
+<script src="js/art.js"></script>
+<script>
+const A = BB.art, P = A.PAL, INK = A.INK, TAU = Math.PI * 2;
+const $ = id => document.getElementById(id);
+const val = id => $(id).value.trim();
+
+// ---------- asset definitions ----------
+function profileMain(g, w, h) {
+  const rg = g.createRadialGradient(w / 2, h * 0.42, 40, w / 2, h / 2, w * 0.7);
+  rg.addColorStop(0, '#ff8fb5'); rg.addColorStop(0.45, '#b46bff'); rg.addColorStop(1, '#2a1250');
+  g.fillStyle = rg; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(w / 2, h * 0.56 + w * 0.31, w * 0.28, w * 0.08, 0, 0, TAU); g.fill();
+  A.burst(g, w / 2, h / 2, w * 0.45, 4, ['#ffffff', '#ffd23f']);
+  A.blob(g, w / 2, h * 0.56, w * 0.3, P.pink, { emo: 'ecstatic', crown: 'gold', time: 0.35, key: 'brand-main', shadow: false });
+}
+function profileBot(g, w, h) {
+  const rg = g.createRadialGradient(w / 2, h * 0.42, 40, w / 2, h / 2, w * 0.7);
+  rg.addColorStop(0, '#9ff0e0'); rg.addColorStop(0.45, '#3bceac'); rg.addColorStop(1, '#123a40');
+  g.fillStyle = rg; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(w / 2, h * 0.57 + w * 0.31, w * 0.28, w * 0.08, 0, 0, TAU); g.fill();
+  A.burst(g, w / 2, h / 2, w * 0.45, 7, ['#ffffff', '#ffd23f']);
+  A.blob(g, w / 2, h * 0.57, w * 0.3, P.sky, { emo: 'determined', referee: true, time: 1.1, key: 'brand-bot', shadow: false });
+}
+function bannerMain(g, w, h) {
+  A.sky(g, w, h, 11); A.hills(g, w, h, 12);
+  const Pt = A.tiles(g, w * 0.72, h * 0.32, 6, 46, 22, [[5, 0], [0, 5]]);
+  const at = (i, j) => Pt(i + 0.5, j + 0.5);
+  let p = at(1, 1); A.blob(g, p.x, p.y - 40, 40, P.mint, { emo: 'angry', look: [1, 0], time: 0.2, key: 'bm1' });
+  p = at(2, 2); A.blob(g, p.x + 30, p.y - 75, 40, P.sky, { emo: 'shock', look: [-1, -0.3], time: 0.5, key: 'bm2', tilt: 0.2 });
+  A.burst(g, p.x - 10, p.y - 70, 60, 3);
+  A.bubble(g, p.x + 10, p.y - 160, 'BONK!', 30);
+  p = at(4, 3); A.blob(g, p.x, p.y - 40, 40, P.gold, { emo: 'laugh', time: 0.8, key: 'bm3' });
+  p = at(3, 5); A.blob(g, p.x, p.y - 40, 40, P.purple, { emo: 'smug', crown: 'gold', time: 0.3, key: 'bm4' });
+  A.blob(g, w * 0.97, h * 0.5, 34, P.orange, { emo: 'panic', time: 0.15, key: 'bm5', shadow: false, tilt: 0.5 });
+  A.logo(g, w * 0.06, h * 0.4, 92, 'left');
+  A.txt(g, 'THE CHAT BATTLE ROYALE', w * 0.065, h * 0.6, 34, '#fff', 'left');
+  A.txt(g, val('channel') ? `twitch.tv/${val('channel')}  ·  type !join` : 'type !join in chat to play', w * 0.065, h * 0.72, 26, P.mint, 'left');
+}
+function bannerBot(g, w, h) {
+  const grd = g.createLinearGradient(0, 0, w, h); grd.addColorStop(0, '#123a40'); grd.addColorStop(1, '#3bceac');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  g.globalAlpha = 0.12; g.fillStyle = '#fff';
+  for (let x = -h; x < w; x += 70) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + h, 0); g.lineTo(x + h + 35, 0); g.lineTo(x + 35, h); g.fill(); }
+  g.globalAlpha = 1;
+  A.blob(g, w * 0.2, h * 0.56, 130, P.sky, { emo: 'determined', referee: true, time: 1.1, key: 'brand-bot' });
+  A.title(g, val('bot') || 'BonkReferee', w * 0.38, h * 0.36, 84, '#ffffff', 'left');
+  A.txt(g, 'Official referee of BLOB BRAWL', w * 0.385, h * 0.56, 34, P.gold, 'left');
+  A.txt(g, 'I keep score. Type !brawl  !stats  !top', w * 0.385, h * 0.7, 28, '#e7fff9', 'left');
+}
+function offline(g, w, h) {
+  A.sky(g, w, h, 21); A.hills(g, w, h, 22);
+  const Pt = A.tiles(g, w / 2, h * 0.42, 7, 60, 30);
+  const at = (i, j) => Pt(i + 0.5, j + 0.5);
+  const sleepers = [[1, 2, P.pink], [3, 1, P.gold], [4, 4, P.mint], [2, 5, P.sky], [5, 2, P.purple]];
+  sleepers.forEach(([i, j, c], k) => { const p = at(i, j); A.blob(g, p.x, p.y - 44, 44, c, { emo: 'sleepy', time: 0.4 + k * 0.23, key: 'off' + k }); });
+  A.blob(g, w * 0.78, h * 0.5, 46, '#bfe6ff', { emo: 'sad', ghost: true, time: 0.6, key: 'offg' }); // ghost haunting the void
+  A.logo(g, w / 2, h * 0.12, 110);
+  A.title(g, 'OFFLINE', w / 2, h * 0.27, 96, '#ffffff');
+  A.txt(g, 'The blobs are napping. Follow to get pinged when the brawl is back!', w / 2, h * 0.86, 40, '#fff');
+  if (val('schedule')) A.txt(g, val('schedule'), w / 2, h * 0.93, 36, P.gold);
+}
+const PANEL_EMO = ['happy', 'laugh', 'determined', 'ecstatic', 'love', 'cocky', 'smug', 'happy'];
+const PANEL_COL = [P.pink, P.gold, P.mint, P.orange, P.red, P.sky, P.purple, P.teal];
+function panel(i, text) {
+  return (g, w, h) => {
+    const grd = g.createLinearGradient(0, 0, w, 0); grd.addColorStop(0, '#2a1250'); grd.addColorStop(1, '#4a1d6e');
+    g.fillStyle = grd; g.beginPath(); g.roundRect(3, 3, w - 6, h - 6, 18); g.fill();
+    g.strokeStyle = PANEL_COL[i % 8]; g.lineWidth = 5; g.stroke();
+    A.blob(g, w - 50, h * 0.6, 30, PANEL_COL[i % 8], { emo: PANEL_EMO[i % 8], time: 0.3 + i * 0.17, key: 'panel' + i, shadow: false, look: [-0.6, 0] });
+    let size = 40; g.font = `${size}px ${A.FONT}`;
+    while (g.measureText(text).width > w - 120 && size > 20) { size -= 2; g.font = `${size}px ${A.FONT}`; }
+    A.title(g, text, 22, h / 2, size, '#ffffff', 'left');
+  };
+}
+// emotes: transparent, face fills the square so it reads at 28 px
+const EMOTES = [
+  ['Bonk', 'shock', P.sky, g => {}], ['Smug', 'smug', P.purple], ['LUL', 'laugh', P.gold], ['Cry', 'sad', '#bfe6ff', null, true],
+  ['Love', 'love', P.pink], ['Rage', 'rage', P.red], ['Panic', 'panic', P.orange], ['GG', 'ecstatic', P.mint],
+];
+function emote(name, emo, color, ghost, size) {
+  return (g, w, h) => {
+    const r = w * (ghost ? 0.36 : 0.3);
+    A.blob(g, w / 2, h * (ghost ? 0.5 : 0.58), r, color, { emo, ghost, time: 0.35, key: 'emote-' + name, shadow: false });
+    if (name === 'Bonk') A.burst(g, w * 0.5, h * 0.12, w * 0.18, 5);
+    if (name === 'GG' && w >= 56) { g.save(); g.translate(w * 0.78, h * 0.2); g.rotate(0.2); A.title(g, 'GG', 0, 0, w * 0.3, P.gold); g.restore(); }
+  };
+}
+const TIERS = [['1 month', P.mint, 'bronze'], ['3 months', P.sky, 'silver'], ['6 months', P.purple, 'gold'], ['12 months', P.pink, 'rainbow'], ['24 months', P.gold, 'rainbow']];
+function badge(color, crown, sparkle) {
+  return (g, w, h) => {
+    A.blob(g, w / 2, h * 0.62, w * 0.33, color, { emo: 'happy', time: 0.3, key: 'badge' + color, shadow: false });
+    A.crown(g, w / 2, h * 0.32, w * 0.24, crown, 0.1);
+    if (sparkle && w >= 36) { g.fillStyle = '#fff'; BB.fx.drawStar(g, w * 0.85, h * 0.2, w * 0.09, 0); BB.fx.drawStar(g, w * 0.15, h * 0.35, w * 0.06, 0.5); }
+  };
+}
+function coin(g, w, h) {
+  const r = w * 0.45, cx = w / 2, cy = h / 2;
+  const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, '#ffe680'); grd.addColorStop(1, '#ff9a3c');
+  g.fillStyle = grd; g.strokeStyle = INK; g.lineWidth = Math.max(2, w * 0.05);
+  g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = Math.max(1, w * 0.03); g.beginPath(); g.arc(cx, cy, r * 0.8, 0, TAU); g.stroke();
+  A.blob(g, cx, cy + r * 0.05, r * 0.52, P.gold, { emo: 'ecstatic', time: 0.35, key: 'coin', shadow: false });
+}
+
+// ---------- registry ----------
+function assets() {
+  const list = [
+    { group: 'Profile pictures', where: 'Creator Dashboard → Settings → Channel → Brand → Profile Picture. Twitch shows it as a circle, so everything important is centered.', items: [
+      ['profile-main-800.png', 800, 800, profileMain, 'Your channel'],
+      ['profile-bot-800.png', 800, 800, profileBot, 'Bot account (referee)'],
+    ] },
+    { group: 'Profile banners', where: 'Settings → Channel → Brand → Profile Banner (1200×480). Keep text away from the far edges because Twitch crops it on small screens.', items: [
+      ['banner-main-1200x480.png', 1200, 480, bannerMain, 'Your channel'],
+      ['banner-bot-1200x480.png', 1200, 480, bannerBot, 'Bot account'],
+    ] },
+    { group: 'Offline screen', where: 'Settings → Channel → Brand → Video Player Banner (1920×1080), shown in the player while you are offline.', items: [
+      ['offline-1920x1080.png', 1920, 1080, offline, 'Video player banner'],
+    ] },
+    { group: 'About panels', where: 'Your channel → About → Edit Panels → add an image panel (320 wide).', items:
+      val('panels').split(',').map(s => s.trim()).filter(Boolean).map((t, i) => [`panel-${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, 320, 100, panel(i, t), t]) },
+    { group: 'Emotes', where: 'Viewer Rewards → Emotes. Upload all three sizes (112, 56, 28). Suggested codes: yourprefix + Bonk, Smug, LUL, Cry, Love, Rage, Panic, GG.', items:
+      EMOTES.flatMap(([n, e, c, , gh]) => [112, 56, 28].map(s => [`emote-${n.toLowerCase()}-${s}.png`, s, s, emote(n, e, c, gh, s), s === 112 ? n : ''])) },
+    { group: 'Subscriber badges', where: 'Viewer Rewards → Badges (72, 36, 18). The crown gets fancier the longer someone stays subscribed.', items:
+      TIERS.flatMap(([n, c, cr], i) => [72, 36, 18].map(s => [`badge-${n.replace(' ', '')}-${s}.png`, s, s, badge(c, cr, i >= 3), s === 72 ? n : ''])) },
+    { group: 'Channel points icon', where: 'Viewer Rewards → Channel Points → Customize → icon (112, 56, 28). Suggested name: "Bonk Bucks".', items:
+      [112, 56, 28].map(s => [`points-${s}.png`, s, s, coin, s === 112 ? 'Bonk Bucks' : '']) },
+  ];
+  return list;
+}
+
+function render() {
+  const out = $('out'); out.innerHTML = '';
+  for (const grp of assets()) {
+    const h2 = document.createElement('h2'); h2.textContent = grp.group; out.appendChild(h2);
+    const p = document.createElement('p'); p.className = 'where'; p.textContent = grp.where; out.appendChild(p);
+    const grid = document.createElement('div'); grid.className = 'grid'; out.appendChild(grid);
+    for (const [file, w, h, draw, label] of grp.items) {
+      const item = document.createElement('div'); item.className = 'item';
+      const c = document.createElement('canvas'); c.width = w; c.height = h; c.dataset.file = file;
+      c.style.width = Math.min(w, w > 600 ? 600 : w * (w <= 112 ? 1 : 1)) + 'px';
+      const g = c.getContext('2d');
+      try { draw(g, w, h); } catch (e) { console.error(file, e); }
+      item.appendChild(c);
+      const meta = document.createElement('div'); meta.className = 'meta';
+      meta.innerHTML = `<span>${label ? '<b>' + label + '</b> · ' : ''}${w}×${h}</span>`;
+      const b = document.createElement('button'); b.textContent = 'Download'; b.onclick = () => download(c);
+      meta.appendChild(b); item.appendChild(meta); grid.appendChild(item);
+    }
+  }
+}
+function download(c) { const a = document.createElement('a'); a.download = c.dataset.file; a.href = c.toDataURL('image/png'); a.click(); }
+$('all').onclick = () => document.querySelectorAll('#out canvas').forEach((c, i) => setTimeout(() => download(c), i * 150));
+document.querySelectorAll('input, textarea').forEach(el => el.addEventListener('input', () => { clearTimeout(window._t); window._t = setTimeout(render, 250); }));
+// optional: POST every PNG to a local save endpoint (used to export the repo's brand/ folder)
+window.exportTo = async url => {
+  let n = 0;
+  for (const c of document.querySelectorAll('#out canvas')) {
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const r = await fetch(url + c.dataset.file, { method: 'POST', body: blob }); if (!r.ok) throw new Error('server said ' + r.status); n++;
+  }
+  return n;
+};
+$('saveAll').onclick = async () => {
+  const msg = $('saveMsg');
+  msg.textContent = 'Saving…';
+  try { const n = await exportTo('/__save/'); msg.textContent = `Saved ${n} images into the brand/ folder.`; }
+  catch (e) { msg.textContent = 'Needs node serve.js running (open this page from http://localhost:8080/brand.html).'; }
+};
+document.fonts.load('80px "Lilita One"').then(render, render);
+</script>
+</body>
+</html>

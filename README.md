@@ -135,6 +135,12 @@ This is an original game built on patterns that have proven themselves in chat-d
 
 ---
 
+## Brand kit and OBS scenes
+
+`brand.html` draws a full channel identity with the game's own art: profile pictures (your channel plus a referee for the bot), banners, an offline screen, About panels, 8 emotes, 5 sub-badge tiers and a channel-points icon. Everything is pre-exported in [`brand/`](brand/), with [where to upload each file and ready-to-paste bios and panel text](brand/README.md). `scenes.html` adds animated **Starting Soon** (with a countdown), **BRB** and **Ending** scenes for OBS.
+
+![brand](brand/banner-main-1200x480.png)
+
 ## Making it pay: a stream playbook
 
 1. **Run it as a segment.** For example, the first 20 minutes of stream, or between matches of your main game. Put "!join to play" in your stream title.
@@ -150,8 +156,11 @@ This is an original game built on patterns that have proven themselves in chat-d
 
 ```
 index.html     the game (OBS browser source)
-setup.html     URL builder + OBS instructions
-serve.js       optional zero-dependency local server (node serve.js)
+setup.html     URL builder + OBS instructions + bot connect
+brand.html     brand kit generator (exports to brand/)
+scenes.html    animated OBS scenes: starting / brb / ending
+js/art.js      shared art helpers for brand + scenes
+serve.js       zero-dependency local server (node serve.js); also saves brand exports
 js/config.js   defaults; every value can be overridden via URL parameters
 js/chat.js     Twitch IRC (anonymous, read-only) + StreamElements Astro tips
 js/game.js     3D simulation (x,y floor + z height), tile arena, combat, rounds, support effects, hype

@@ -166,8 +166,9 @@
       g.closePath(); return;
     }
     const ph = f ? f.phase : 0;
-    for (let i = 0; i <= 24; i++) {
-      const a = (i / 24) * TAU;
+    const seg = r > 60 ? 72 : 24; // smooth outline for big art, cheap for in-game sizes
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * TAU;
       const rad = r * (1 + j * 0.35 * Math.sin(a * 3 + t * 22 + ph) + 0.018 * Math.sin(a * 2 + t * 3 + ph));
       const x = Math.cos(a) * rad, y = Math.sin(a) * rad;
       i ? g.lineTo(x, y) : g.moveTo(x, y);
@@ -259,11 +260,12 @@
         g.fillStyle = body; g.strokeStyle = INK; g.lineWidth = Math.max(1.5, er * 0.2);
         g.beginPath();
         if (kind === 'half') { g.moveTo(-er * 1.25, -er * 1.4); g.lineTo(er * 1.25, -er * 1.4); g.lineTo(er * 1.25, -er * 0.05); g.lineTo(-er * 1.25, -er * 0.05); }
-        else { g.moveTo(-er * 1.3, -er * 1.4); g.lineTo(er * 1.3, -er * 1.4); g.lineTo(er * 1.3 * s, er * (s > 0 ? 0.2 : -0.6)); g.lineTo(-er * 1.3 * s, er * (s > 0 ? -0.6 : 0.2)); }
+        else { // angry lid: low at the inner corner (toward the nose), high at the outer corner
+          g.moveTo(-er * 1.3, -er * 1.4); g.lineTo(er * 1.3, -er * 1.4); g.lineTo(er * 1.3, er * (s > 0 ? -0.6 : 0.2)); g.lineTo(-er * 1.3, er * (s > 0 ? 0.2 : -0.6)); }
         g.closePath(); g.fill();
         g.beginPath();
         if (kind === 'half') { g.moveTo(-er, -er * 0.05); g.lineTo(er, -er * 0.05); }
-        else { g.moveTo(-er * s, er * (s > 0 ? -0.55 : 0.15)); g.lineTo(er * s, er * (s > 0 ? 0.15 : -0.55)); }
+        else { g.moveTo(-er, er * (s > 0 ? 0.15 : -0.55)); g.lineTo(er, er * (s > 0 ? -0.55 : 0.15)); }
         g.stroke();
         break;
       }
@@ -419,7 +421,7 @@
 
     g.fillStyle = color; g.strokeStyle = INK; g.lineWidth = Math.max(3, r * 0.14);
     bodyPath(g, b, r, ghost); g.fill(); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.ellipse(-r * 0.35, -r * 0.42, r * 0.26, r * 0.16, -0.6, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.ellipse(-r * 0.56, -r * 0.52, r * 0.18, r * 0.1, -0.85, 0, TAU); g.fill();
     g.fillStyle = 'rgba(0,0,0,0.1)'; g.beginPath(); g.ellipse(0, r * 0.5, r * 0.68, r * 0.3, 0, 0, Math.PI); g.fill();
 
     // look direction: velocity, else idle glances

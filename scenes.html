@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Blob Brawl — OBS scenes</title>
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+  <style>html, body { margin: 0; height: 100%; background: #12091f; overflow: hidden; } body { display: flex; align-items: center; justify-content: center; } canvas { display: block; }</style>
+</head>
+<body>
+<!--
+  Animated scenes for OBS (Browser Source, 1920x1080):
+    scenes.html?scene=starting&minutes=5     "Starting soon" with optional countdown
+    scenes.html?scene=brb                     "Be right back"
+    scenes.html?scene=ending                  "GG — thanks for brawling"
+  Optional: &line=Your custom text
+-->
+<canvas id="c"></canvas>
+<script src="js/config.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/face.js"></script>
+<script src="js/art.js"></script>
+<script>
+const A = BB.art, P = A.PAL, fx = BB.fx, W = 1920, H = 1080, TAU = Math.PI * 2;
+const q = new URLSearchParams(location.search);
+const scene = q.get('scene') || 'starting';
+const minutes = +q.get('minutes') || 0;
+const endAt = minutes ? Date.now() + minutes * 60000 : 0;
+const SCENES = {
+  starting: { title: 'STARTING SOON', line: 'Warm up your typing fingers — !join opens soon', emos: ['ecstatic', 'happy', 'determined', 'laugh', 'cocky'], hop: 1, lines: ['Soon!!', 'I WAS BORN READY', 'Stretching...', 'Who wants some?!', 'Bring snacks!'] },
+  brb: { title: 'BE RIGHT BACK', line: 'The blobs are guarding the arena. Stay comfy!', emos: ['sleepy', 'sleepy', 'smug', 'happy', 'nervous'], hop: 0.25, lines: ['zzz...', 'Where did they go?', 'I miss them already', 'Guarding!', '...snack break?'] },
+  ending: { title: 'GG! THANKS FOR BRAWLING', line: 'Follow so you never miss a brawl. See you next time!', emos: ['love', 'ecstatic', 'laugh', 'sad', 'happy'], hop: 0.8, lines: ['GG!!', 'Bye bye!', 'Same time next stream?', 'I had so much fun', 'Love you chat!'] },
+};
+const S = SCENES[scene] || SCENES.starting;
+if (q.get('line')) S.line = q.get('line');
+
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+  cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+}
+addEventListener('resize', resize); resize();
+
+// static layers are drawn once into an offscreen canvas
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+let Pt;
+function buildBg() {
+  const b = bg.getContext('2d');
+  A.sky(b, W, H, 31, scene === 'ending'); A.hills(b, W, H, 32);
+  Pt = A.tiles(b, W / 2, H * 0.36, 7, 72, 34);
+}
+
+const COLORS = [P.pink, P.gold, P.mint, P.sky, P.purple, P.orange];
+const spots = [[1, 1], [4, 1], [2, 3], [5, 4], [1, 5], [3, 5]];
+const blobs = spots.map(([i, j], k) => ({ i, j, color: COLORS[k], emo: S.emos[k % S.emos.length], phase: k * 1.3, speed: 4 + (k % 3), say: null, sayT: 0, key: 'scene' + k }));
+let nextSay = 2;
+
+function frame(now) {
+  const t = now / 1000;
+  fx.time = t;
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  g.drawImage(bg, 0, 0);
+
+  // emotions drift and blobs chatter now and then
+  nextSay -= 1 / 60;
+  if (nextSay <= 0) {
+    nextSay = 2.5 + Math.random() * 2.5;
+    const b = blobs[(Math.random() * blobs.length) | 0];
+    b.say = S.lines[(Math.random() * S.lines.length) | 0]; b.sayT = 2.2;
+    b.emo = S.emos[(Math.random() * S.emos.length) | 0];
+  }
+
+  const list = blobs.map(b => ({ b, p: Pt(b.i + 0.5, b.j + 0.5) })).sort((a, c) => a.p.y - c.p.y);
+  for (const { b, p } of list) {
+    const ph = t * b.speed * S.hop + b.phase;
+    const up = Math.abs(Math.sin(ph)) * 70 * S.hop;
+    const land = Math.max(0, 1 - Math.abs(Math.sin(ph)) * 4); // squash near the ground
+    const r = 58;
+    g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(p.x, p.y, r * (1 - up / 300), r * 0.3 * (1 - up / 300), 0, 0, TAU); g.fill();
+    A.blob(g, p.x, p.y - r - up, r, b.color, { emo: b.emo, key: b.key, shadow: false, sx: 1 + land * 0.25 * S.hop, sy: 1 - land * 0.22 * S.hop, look: [Math.sin(t * 0.7 + b.phase), 0] });
+    if (b.sayT > 0) {
+      b.sayT -= 1 / 60;
+      const k = Math.min(1, (2.2 - b.sayT) * 6), a = Math.min(1, b.sayT * 3);
+      g.globalAlpha = a; g.save(); g.translate(p.x, p.y - r * 2.5 - up - 30); g.scale(k, k);
+      A.bubble(g, 0, 0, b.say, 36, /!/.test(b.say), Math.sin(t * 8) * 0.04); g.restore(); g.globalAlpha = 1;
+    }
+  }
+  // a ghost always drifts by
+  A.blob(g, W * 0.5 + Math.sin(t * 0.4) * W * 0.4, H * 0.55 + Math.sin(t * 1.3) * 30, 48, '#bfe6ff', { emo: scene === 'ending' ? 'love' : 'sad', ghost: true, key: 'sceneghost', shadow: false });
+
+  if (scene === 'ending') { // falling confetti
+    const r = A.rng(5);
+    for (let i = 0; i < 90; i++) {
+      const x = (r() * W + Math.sin(t + i) * 40) % W, y = ((r() * H + t * (80 + r() * 120)) % (H + 40)) - 20;
+      g.save(); g.translate(x, y); g.rotate(t * 3 + i); g.fillStyle = COLORS[i % COLORS.length]; g.fillRect(-7, -3, 14, 6); g.restore();
+    }
+  }
+
+  // titles
+  const bob = Math.sin(t * 2) * 6;
+  A.logo(g, W / 2, 110 + bob, 100);
+  g.save(); g.translate(W / 2, 255); const s = 1 + Math.sin(t * 3) * 0.03; g.scale(s, s);
+  A.title(g, S.title, 0, 0, scene === 'ending' ? 92 : 110, '#ffffff'); g.restore();
+  A.txt(g, S.line, W / 2, H * 0.89, 40, '#fff');
+  if (endAt) {
+    const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+    const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+    A.title(g, left ? `${mm}:${ss}` : 'ANY SECOND NOW!', W / 2, H * 0.96, 52, left <= 10 ? P.pink : P.gold);
+  }
+  requestAnimationFrame(frame);
+}
+document.fonts.load('80px "Lilita One"').then(() => { buildBg(); requestAnimationFrame(frame); }, () => { buildBg(); requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
