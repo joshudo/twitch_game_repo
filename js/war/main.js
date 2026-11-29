@@ -86,6 +86,7 @@
     acc += dt;
     while (acc >= STEP) { G.update(STEP); fx.update(STEP); BB.cam.update(STEP); acc -= STEP; }
     BB.wsfx.setDrone(G.state === 'war' ? 1 : 0.4);
+    BB.wsfx.update(dt);
     BB.wrender(g);
     requestAnimationFrame(frame);
   }

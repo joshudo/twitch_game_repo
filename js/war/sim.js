@@ -128,7 +128,7 @@
     u.x = clamp(x, 40, W.WW - 40); u.y = clamp(y, 40, W.WH - 40); u.vx = u.vy = 0; u.alive = true; u.hp = u.maxHp; u.deadT = 0;
     u.target = null; u.stimT = 0; u.shieldHp = 0; u.streak = 0; u.goal = goal; u.stuckT = 0; u.lastD = 1e9;
     u.heading = Math.atan2(goal.y - u.y, goal.x - u.x); u.aim = Math.atan2((goal.y - u.y) * W.TILT, goal.x - u.x);
-    if (warp) { fx.warp(u.x, u.y, F[u.f].color); sfx.warp(); }
+    if (warp) { fx.warp(u.x, u.y, F[u.f].color); sfx.warp(u.x, u.y); }
   }
   // briefing formation: neat rows in front of each warpgate
   function formUp() {
@@ -270,7 +270,7 @@
     t.hp -= amt; t.flash = 1;
     const r = t.owner;
     if (r && t.kind === 'inf' && r.charges.shield > 0 && t.hp > 0 && t.hp < t.maxHp * 0.45 && t.shieldT <= 0) {
-      r.charges.shield--; t.shieldHp = 90; t.shieldT = 7; sfx.shield(); t.ack = { icon: 'shield', t: 1.2 };
+      r.charges.shield--; t.shieldHp = 90; t.shieldT = 7; sfx.shield(t.x, t.y); t.ack = { icon: 'shield', t: 1.2 };
     }
     if (t.hp <= 0) kill(t, src, weapon);
   }
@@ -282,8 +282,8 @@
       const big = t.kind === 'walker' ? 2.4 : 2;
       fx.explode(t.x, t.y, big, '#ff8a2a'); if (t.kind === 'air') fx.explode(t.x, t.y, 1.2, '#ff8a2a');
       fx.groundFire(t.x, t.y, t.kind === 'walker' ? 55 : 45, 14);
-      for (let k = 0; k < 4; k++) setTimeout(() => fx.pop(t.x + R(-40, 40), t.y + R(-30, 30), 0.6), 300 + k * 350 + Math.random() * 200); // ammo cooking off
-      sfx.boom(2);
+      for (let k = 0; k < 4; k++) setTimeout(() => { fx.pop(t.x + R(-40, 40), t.y + R(-30, 30), 0.6); sfx.boom(0.4, t.x, t.y); }, 300 + k * 350 + Math.random() * 200); // ammo cooking off
+      sfx.boom(2, t.x, t.y);
       if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color);
       if (fx.ground) W.scorch(fx.ground, t.x, t.y, 60, 0.8);
       G.focusOn(t.x, t.y, 2, 3);
@@ -317,7 +317,7 @@
     }
     if (h.hp <= 0) {
       h.hp = 0; h.alive = false;
-      for (let i = 0; i < 9; i++) setTimeout(() => { fx.explode(h.x + R(-120, 120), h.y + R(-70, 70), R(1.2, 2.4), '#ff8a2a'); sfx.boom(2); }, i * 180);
+      for (let i = 0; i < 9; i++) setTimeout(() => { fx.explode(h.x + R(-120, 120), h.y + R(-70, 70), R(1.2, 2.4), '#ff8a2a'); sfx.boom(2, h.x, h.y); }, i * 180);
       fx.flash(0.8, '#ffe0b0'); fx.shake(1); G.focusOn(h.x, h.y, 9, 10);
       endWar(src ? src.f : leader(), 'hq', h.f);
     }
@@ -343,8 +343,8 @@
     u.muzzle = 1;
     hot(u.x, u.y, 0.15);
     if (hit) {
-      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.impact(ex, ey, ez, VEH[target.kind] ? '#ffe0a0' : WEAPON_COL[u.f], true); if (u.f === 1 && Math.random() < 0.3) fx.arc(ex, ey, ez, 22, WEAPON_COL[1], 1, 0.12); }
-    } else if (Math.random() < 0.55) fx.impact(ex, ey, 0, WEAPON_COL[u.f], false);
+      if (target) { damage(target, dmg * R(0.85, 1.15), u, weapon); fx.impact(ex, ey, ez, VEH[target.kind] ? '#ffe0a0' : WEAPON_COL[u.f], true); if (Math.random() < 0.5) sfx.impact(ex, ey, VEH[target.kind] ? 'metal' : 'flesh'); if (u.f === 1 && Math.random() < 0.3) fx.arc(ex, ey, ez, 22, WEAPON_COL[1], 1, 0.12); }
+    } else if (Math.random() < 0.55) { fx.impact(ex, ey, 0, WEAPON_COL[u.f], false); if (Math.random() < 0.4) sfx.impact(ex, ey, 'dirt'); }
     return hit;
   }
   function launch(u, tx, ty, kind, dmg, rad, air = false) {
@@ -352,7 +352,7 @@
     const speed = u.kind === 'tank' ? 900 : u.kind === 'walker' ? 700 : u.kind === 'air' ? 650 : 520;
     G.shells.push({ x: u.x, y: u.y, z: gunZ(u), z0: gunZ(u), z1: air ? 150 : 0, sx: u.x, sy: u.y, tx: tx + R(-12, 12), ty: ty + R(-12, 12), t: 0, T: arc ? 0.85 : Math.max(0.12, d / speed), arc, kind, f: u.f, src: u, dmg, rad, air });
     u.muzzle = 1;
-    if (u.kind === 'tank') { sfx.boom(0.5); fx.shake(0.04); } else kind === 'grenade' ? sfx.toss() : sfx.rocket();
+    if (u.kind === 'tank') { sfx.cannon(u.x, u.y); fx.shake(0.04); } else if (u.kind === 'walker') { sfx.cannon(u.x, u.y); } else kind === 'grenade' ? sfx.toss(u.x, u.y) : sfx.rocket(u.x, u.y);
   }
 
   // ---------------- AI ----------------
@@ -514,7 +514,7 @@
         }
       }
       if (r.charges.stim > 0 && u.stimT <= 0 && u.target && dist(u, u.target) < c.range && u.hp > u.maxHp * 0.45) {
-        r.charges.stim--; u.stimT = 6; u.hp -= 8; sfx.stim(); u.ack = { icon: 'stim', t: 1 };
+        r.charges.stim--; u.stimT = 6; u.hp -= 8; sfx.stim(u.x, u.y); u.ack = { icon: 'stim', t: 1 };
       }
     }
   }
@@ -616,7 +616,7 @@
     if (t || u.hqTarget || u.healTarget || sp > 10) { u.aim = Math.atan2((ay - u.y) * W.TILT, ax - u.x); u.waim = Math.atan2(ay - u.y, ax - u.x); }
     if (u.kind === 'walker' && u.moving) {
       const st = Math.floor(u.walk / Math.PI);
-      if (st !== u.stepT) { u.stepT = st; fx.shake(0.04); sfx.stomp(); fx.smoke(u.x, u.y, 0, 1, 10, 0.5); }
+      if (st !== u.stepT) { u.stepT = st; fx.shake(0.04); sfx.stomp(u.x, u.y); fx.smoke(u.x, u.y, 0, 1, 10, 0.5); }
     }
     if (u.kind === 'tank' && u.moving && Math.random() < 0.25) {
       fx.part('puff', u.x - Math.cos(u.heading) * 120, u.y - Math.sin(u.heading) * 120, 4, { vz: 10, vx: -Math.cos(u.heading) * 20, vy: -Math.sin(u.heading) * 20, life: 1.4, size: 16, shade: 3, grow: 1.8, alpha: 0.35, flat: true });
@@ -637,15 +637,15 @@
     } else u.healing = false;
     if (!inRange || G.state !== 'war') { u.aimT = 0; u.burst = 0; return; }
     if (c.aim) {
-      if (u.aimT > 0) { u.aimT -= dt; if (u.aimT <= 0) { shotAt(); sfx.sniper(); } }
+      if (u.aimT > 0) { u.aimT -= dt; if (u.aimT <= 0) { shotAt(); sfx.sniper(u.x, u.y); } }
       else if (u.cd <= 0) { u.aimT = c.aim; u.cd = c.cd; }
     } else if (c.rocket) {
       const tAir = t && t.kind === 'air';
       if (u.cd <= 0 && (!tAir || u.kind !== 'tank')) { u.cd = c.cd; launch(u, tx, ty, 'rocket', c.dmg, c.splash, tAir); }
-      if (c.mg && t && dist(u, t) < c.mg.range) { u.mgcd -= dt; if (u.mgcd <= 0) { u.mgcd = c.mg.cd; shoot(u, tx, ty, t, c.mg.dmg, 0.6, u.kind === 'tank' ? 'tank' : u.kind); sfx.shot(u.f, 'mg'); } }
+      if (c.mg && t && dist(u, t) < c.mg.range) { u.mgcd -= dt; if (u.mgcd <= 0) { u.mgcd = c.mg.cd; shoot(u, tx, ty, t, c.mg.dmg, 0.6, u.kind === 'tank' ? 'tank' : u.kind); sfx.shot(u.f, 'mg', u.x, u.y); } }
     } else {
       if (u.cd <= 0 && u.burst <= 0) { u.burst = c.burst; u.burstT = 0; u.cd = c.cd; }
-      if (u.burst > 0) { u.burstT -= dt; if (u.burstT <= 0) { shotAt(); sfx.shot(u.f, u.cls); u.burst--; u.burstT = c.gap; } }
+      if (u.burst > 0) { u.burstT -= dt; if (u.burstT <= 0) { shotAt(); sfx.shot(u.f, u.cls, u.x, u.y); u.burst--; u.burstT = c.gap; } }
     }
   }
 
@@ -665,7 +665,7 @@
         }
         continue;
       }
-      if (u.life > 0 && G.state === 'war') { u.life -= dt; if (u.life <= 0) { if (u.kind === 'walker') { fx.explode(u.x, u.y, 1.6); sfx.boom(1.5); } u.alive = false; u.deadT = 0; continue; } }
+      if (u.life > 0 && G.state === 'war') { u.life -= dt; if (u.life <= 0) { if (u.kind === 'walker') { fx.explode(u.x, u.y, 1.6); sfx.boom(1.5, u.x, u.y); } u.alive = false; u.deadT = 0; continue; } }
       u.stimT = Math.max(0, u.stimT - dt); u.gcd -= dt;
       if (u.shieldT > 0) { u.shieldT -= dt; if (u.shieldT <= 0) u.shieldHp = 0; }
       if (G.state === 'war') {
@@ -707,7 +707,7 @@
         const big = s.kind === 'grenade' ? 0.9 : s.src.kind === 'tank' ? 1.1 : VEH[s.src.kind] ? 0.9 : 0.6;
         if (s.air) { fx.part('flash', s.x, s.y, s.z, { life: 0.2, size: 60, col: '#ffd27a' }); fx.sparks(s.x, s.y, s.z, 10, '#ffd27a', 200); }
         else weaponFx(s.f, s.x, s.y, big);
-        sfx.boom(big);
+        if (s.f === 1 && !s.air) sfx.plasmaBlast(s.x, s.y); else sfx.boom(big, s.x, s.y);
         hot(s.x, s.y, 2.5 * big);
         splash(s.x, s.y, s.rad, s.dmg, s.src, s.kind === 'grenade' ? 'grenade' : s.src.kind === 'inf' || s.src.kind === 'escort' ? s.src.cls : s.src.kind, 0.6, s.air);
       }
@@ -730,7 +730,7 @@
           h.tcd[i] = 0.25;
           const hit = Math.random() < 0.7;
           fx.tracer(tx + Math.cos(h.turret[i]) * 26, ty, 70, best.x + (hit ? 0 : R(-20, 20)), best.y + (hit ? 0 : R(-20, 20)), bodyZ(best), WEAPON_COL[s.f], 2.5, 0.08);
-          h.tflash[i] = 1; sfx.shot(s.f, 'turret');
+          h.tflash[i] = 1; sfx.shot(s.f, 'turret', tx, ty);
           if (hit) damage(best, VEH[best.kind] ? 30 : 14, { f: s.f, name: `${F[s.f].short} DEFENSES`, owner: null }, 'turret');
         }
       }
@@ -806,7 +806,7 @@
     }
     G.pods.push({ x: at.x, y: at.y, z: kind === 'walker' ? 1300 : 1100, vz: kind === 'walker' ? -1300 : -1500, f, cargo, kind, t: 0, landed: false, open: 0, r });
     G.focusOn(at.x, at.y, kind === 'walker' ? 4 : 3, 4.5, at.p.name);
-    sfx.pod();
+    sfx.pod(at.x, at.y);
   }
   function updatePods(dt) {
     for (let i = G.pods.length - 1; i >= 0; i--) {
@@ -816,7 +816,7 @@
         if (p.z <= 0) {
           p.z = 0; p.landed = true; p.t = 0;
           const big = p.kind === 'walker';
-          fx.explode(p.x, p.y, big ? 1.8 : 1.1, '#ff9a3a'); sfx.boom(big ? 1.8 : 1.1); fx.shake(big ? 0.5 : 0.25); hot(p.x, p.y, 10);
+          fx.explode(p.x, p.y, big ? 1.8 : 1.1, '#ff9a3a'); sfx.boom(big ? 1.8 : 1.1, p.x, p.y); fx.shake(big ? 0.5 : 0.25); hot(p.x, p.y, 10);
           splash(p.x, p.y, big ? 120 : 90, big ? 120 : 60, { f: p.f, name: p.r ? p.r.name : 'DROP POD', owner: p.r || null }, 'pod', 0.3);
           p.cargo.forEach((u, k) => {
             const a = k / Math.max(1, p.cargo.length) * TAU;
@@ -842,7 +842,7 @@
       at = best ? { x: best.x, y: best.y } : (() => { const h = enemyHQs(f)[0] || G.points[0]; return { x: h.x, y: h.y }; })();
     }
     G.strikes.push({ x: at.x, y: at.y, t: 0, delay: power >= 1 ? 2.2 : 0.7, f, src, rad: 150 * Math.sqrt(power), dmg: 260 * power, big: power >= 1 });
-    if (power >= 1) { sfx.charge(); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); }
+    if (power >= 1) { sfx.charge(at.x, at.y); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); }
   }
   function updateStrikes(dt) {
     for (let i = G.strikes.length - 1; i >= 0; i--) {
@@ -856,7 +856,7 @@
         if (fx.ground) W.scorch(fx.ground, s.x, s.y, s.rad * 0.9, 0.7);
         if (s.big) { fx.light(s.x, s.y, s.rad * 2.2, '#ff7a1a', 4); fx.groundFire(s.x, s.y, s.rad * 0.45, 8); fx.arc(s.x, s.y, 6, s.rad, F[s.f].light, 8, 0.4); }
         fx.flash(s.big ? 0.45 : 0.15, F[s.f].light); fx.shake(s.big ? 0.8 : 0.3);
-        sfx.beam(s.big); hot(s.x, s.y, s.big ? 25 : 6);
+        sfx.beam(s.big, s.x, s.y); hot(s.x, s.y, s.big ? 25 : 6);
         splash(s.x, s.y, s.rad, s.dmg, s.src, 'orbital', 2.5);
       }
       if (s.t > s.delay + 1) G.strikes.splice(i, 1);
