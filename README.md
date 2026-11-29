@@ -141,6 +141,55 @@ This is an original game built on patterns that have proven themselves in chat-d
 
 ![brand](brand/banner-main-1200x480.png)
 
+---
+
+# VOIDFRONT — a Twitch chat war (second game)
+
+A darker, more serious mode in the style of classic sci-fi real-time strategy. Viewers **enlist in a faction** and fight as armored troopers on a battlefield with bases, capture points and void-crystal rock formations. Chat votes on its faction's orders, loads abilities, and pays for orbital strikes. Factions, units, art and names are all original.
+
+| Briefing | War | $10 capital barrage | Debrief |
+|---|---|---|---|
+| ![](docs/voidfront-briefing.jpg) | ![](docs/voidfront-war.jpg) | ![](docs/voidfront-barrage.jpg) | ![](docs/voidfront-debrief.jpg) |
+
+**Run it:** open `war.html` (or `war.html?demo=1` for fake chat), or pick **VOIDFRONT** in `setup.html` to build the OBS link. It uses the same channel, StreamElements token and chat bot settings as Blob Brawl.
+
+**Factions:** Helios Directorate (amber, armored human army), Cobalt Synod (cyan, synthetic machine legion), and with `&factions=3`, the Ashen Reavers (red raider clans). New recruits go to the side with fewer players, and AI troopers keep the sides even.
+
+**How a war works:** a 40 s briefing, where viewers enlist and their troopers line up in formation. Then up to 5 minutes of war. Holding capture points scores 1 point every 1.5 s and each kill scores 1. The first faction to 300 wins, or the leader when time runs out. Destroying an enemy **HQ** wins instantly. Viewers stay enlisted for the next war for 15 minutes after they last typed.
+
+| Command | What it does |
+|---|---|
+| `!join`, `!join helios`, `!join cobalt`, `!join ashen` | Enlist, or pick or switch sides (switching only during the briefing). Any game command also enlists you. |
+| `!push` / `!hold` | Vote on your faction's order: attack open objectives, or defend what you hold. Votes count for 45 s. |
+| `!a` `!b` `!c` (`!d`) | Vote for a point to focus on. The faction panel shows the result. |
+| `!grenade` `!stim` `!shield` | Load an ability (up to 3 each). Your trooper uses it at the right moment: grenades when enemies bunch up, stims in a firefight, shields when hurt. |
+| `!heavy` `!medic` `!sniper` `!trooper` | Change class: rockets, a healing beam, a long-range rifle with a laser sight, or the balanced rifle. |
+| `!stats` `!top` `!score` `!war` | Bot replies: service record, leaderboard, live score, how to play. |
+| `!vf start` / `!vf end` / `!vf reset` | Mods only. |
+
+Plain chat from enlisted viewers shows up as **radio chatter** above their trooper and in the COMMS log.
+
+**Support** (prices are set in setup; each tier includes the ones below it):
+
+| Tier | Effect |
+|---|---|
+| under $1 / bits | Supply drop: +1 of every ability |
+| $1 / 100 bits | **Drop pod** lands at the front. It brings you back instantly if you're down, or gives you an overshield, plus 2 AI escorts. |
+| $3 | **Orbital strike** on the biggest enemy cluster, with a targeting reticle and countdown |
+| $5 | **Assault walker** piloted by you: 1500 HP, cannon and minigun, lasts 70 s |
+| $10 | **Capital ship barrage**: a warship crosses the sky, 16 strikes hit the enemy side, and your faction gets +15 score |
+| Sub | Veteran rank: gold chevrons, more HP, faster respawn |
+
+Anything donated before a war starts is queued and deploys when the war begins.
+
+**Brand kit:** `war-brand.html` draws a full sci-fi identity: the VOIDFRONT logo, a command-AI bot portrait, banners, a "SIGNAL LOST" offline screen, 8 panels, emotes (faction emblems, troopers, orbital, GG), rank-insignia sub badges and a "Void Shards" points icon. Everything is exported to [`brand/voidfront/`](brand/voidfront/), [with an upload guide](brand/voidfront/README.md). The animated OBS scenes are `war-scenes.html?scene=starting&minutes=5`, `?scene=brb` and `?scene=ending&winner=cobalt`.
+
+![voidfront banner](brand/voidfront/banner-main-1200x480.png)
+
+**Test keys:** `J` enlist, `1`–`4` each support tier, `T` tip, `B` bits, `S` sub, `R` raid, `Enter` start, `Esc` reset.
+
+---
+
 ## Making it pay: a stream playbook
 
 1. **Run it as a segment.** For example, the first 20 minutes of stream, or between matches of your main game. Put "!join to play" in your stream title.
@@ -170,6 +219,20 @@ js/face.js     personalities: 18 emotions, arms, jelly bodies, speech bubbles
 js/bot.js      chat bot replies: batching, throttling, !stats !top !brawl
 js/audio.js    WebAudio synthesized SFX
 js/main.js     loop, event wiring, test keys, demo mode
+
+war.html          VOIDFRONT (OBS browser source)
+war-brand.html    VOIDFRONT brand kit (exports to brand/voidfront/)
+war-scenes.html   VOIDFRONT animated OBS scenes
+js/war/config.js  defaults (URL-overridable)
+js/war/art.js     factions, troopers, walker, HQs, rocks, beacons, emblems, logo, HUD panels, icons
+js/war/world.js   map layouts (2 or 3 factions), oblique projection, pre-rendered ground
+js/war/sim.js     war simulation: AI, combat, capture points, votes, support, war flow, stats
+js/war/render.js  depth-sorted battlefield, lighting, labels, HUD, briefing/debrief screens
+js/war/fx.js      particles, tracers, shock rings, orbital beams, shake
+js/war/sfx.js     synthesized weapons/explosions, ambient drone, spoken announcer
+js/war/bot.js     chat bot replies for the war
+js/war/scene.js   battle tableaux + command-AI portrait for brand kit and scenes
+js/war/main.js    loop, event wiring, test keys, demo mode
 ```
 
 **Test keys** (in a browser, or via OBS right-click → *Interact*): `J` join, `T` tip, `B` bits, `S` sub, `H` hype, `R` raid, `Enter` start, `Esc` reset.
@@ -178,5 +241,5 @@ js/main.js     loop, event wiring, test keys, demo mode
 - Channel Points redemptions (needs Twitch EventSub + an OAuth token)
 - Streamlabs / Ko-fi tip sources
 - Cosmetic skins unlocked by win count or sub tier
-- Team mode (chat splits into two colours)
+- ~~Team mode (chat splits into two colours)~~ → shipped as VOIDFRONT
 - Viewer-picked map hazards via polls

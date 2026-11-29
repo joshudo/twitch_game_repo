@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VOIDFRONT — OBS scenes</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>html, body { margin: 0; height: 100%; background: #07080a; overflow: hidden; } body { display: flex; align-items: center; justify-content: center; } canvas { display: block; }</style>
+</head>
+<body>
+<!--
+  Animated scenes for OBS (Browser Source, 1920x1080):
+    war-scenes.html?scene=starting&minutes=5    "Deployment imminent" with optional countdown
+    war-scenes.html?scene=brb                    "Standby"
+    war-scenes.html?scene=ending&winner=cobalt   "War concluded" (winner is optional)
+  Optional: &line=Your custom text
+-->
+<canvas id="c"></canvas>
+<script src="js/war/config.js"></script>
+<script src="js/war/art.js"></script>
+<script src="js/war/world.js"></script>
+<script src="js/war/scene.js"></script>
+<script>
+const A = BB.wart, S = BB.wscene, F = A.F, W = 1920, H = 1080, cfg = BB.cfg;
+const q = new URLSearchParams(location.search);
+const scene = q.get('scene') || 'starting';
+const minutes = +q.get('minutes') || 0, endAt = minutes ? Date.now() + minutes * 60000 : 0;
+const winQ = (q.get('winner') || '').toLowerCase(), winner = Math.max(-1, F.findIndex(f => f.aliases.includes(winQ)));
+const money = v => cfg.currency + v;
+const SC = {
+  starting: { title: 'DEPLOYMENT IMMINENT', sub: 'THE BRIEFING OPENS SOON', mode: 'march', col: '#9fd8ff', line: 'Warm up your trigger fingers — type !join when the briefing opens' },
+  brb: { title: 'STANDBY', sub: 'COMMS RELAY INTERRUPTED · HOLD THE LINE', mode: 'calm', col: '#ffd27a', line: 'The front is holding. Stay on station, the war resumes shortly.' },
+  ending: { title: winner >= 0 ? `${F[winner].short} VICTORIOUS` : 'WAR CONCLUDED', sub: 'GG · THANK YOU FOR SERVING', mode: winner >= 0 ? 'victory' : 'calm', col: winner >= 0 ? F[winner].color : A.VOIDL, line: 'Follow so you get called up for the next war. o7' },
+}[scene] || null;
+const S0 = SC || { title: 'DEPLOYMENT IMMINENT', sub: '', mode: 'march', col: '#9fd8ff', line: '' };
+if (q.get('line')) S0.line = q.get('line');
+const TICKER = [
+  'TYPE !join TO ENLIST  ·  YOUR TROOPER FIGHTS WITH YOUR NAME ON IT',
+  'PICK A SIDE:  ' + F.slice(0, cfg.factions).map(f => '!join ' + f.key).join('   ·   '),
+  'VOTE ORDERS  !push  !hold  !a !b !c   ·   LOAD ABILITIES  !grenade  !stim  !shield',
+  `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD  ·  ${money(cfg.tierOrbital)} ORBITAL STRIKE  ·  ${money(cfg.tierWalker)} ASSAULT WALKER  ·  ${money(cfg.tierCapital)} CAPITAL BARRAGE`,
+  'TRACK YOUR SERVICE RECORD WITH !stats AND !top',
+];
+
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+  cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+}
+addEventListener('resize', resize); resize();
+
+const GLYPHS = '#%&/\\<>01ABCDEFXZ=+';
+const decode = (s, k, t) => s.split('').map((c, i) => i < s.length * k || c === ' ' ? c : GLYPHS[(Math.floor(t * 30) + i * 7) % GLYPHS.length]).join('');
+
+const t0 = performance.now();
+function frame(now) {
+  const t = (now - t0) / 1000;
+  g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  S.tableau(g, W, H, { t, mode: S0.mode, winner: winner >= 0 ? winner : undefined, factions: [0, 1], zoom: 0.85, seed: scene === 'brb' ? 5 : 11, scan: true });
+  g.fillStyle = 'rgba(4,6,10,0.42)'; g.fillRect(0, 0, W, H);
+  // title block; the decode effect replays every 14 s like a fresh transmission
+  const cyc = t % 14, k = Math.min(1, cyc / 0.9);
+  A.logo(g, W / 2, 150 + Math.sin(t * 1.2) * 4, 84);
+  A.text(g, decode(S0.title, k, t), W / 2, 330, S0.title.length > 16 ? 96 : 120, '#eef8ff', { font: A.FT, weight: 900, spacing: 10, glow: S0.col, blur: 30 });
+  A.text(g, S0.sub, W / 2, 420, 28, S0.col, { font: A.FT, weight: 700, spacing: 8, alpha: 0.85 });
+  if (scene === 'brb') {
+    S.aiHead(g, 230, 740, 230, t);
+    A.panel(g, 380, 660, 760, 110, { accent: A.VOID });
+    A.text(g, (cfg.bot_name || 'VOIDCOMMAND').toUpperCase(), 410, 692, 20, A.VOIDL, { align: 'left', font: A.FT, weight: 800, spacing: 3 });
+    A.text(g, 'Commander is away from the console. Hold your positions.', 410, 735, 26, '#e8f2fa', { align: 'left', weight: 700 });
+  }
+  if (endAt) {
+    const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000)), mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+    A.panel(g, W / 2 - 230, 470, 460, 120, { accent: left <= 10 ? '#ff5050' : '#9fd8ff', bottomAccent: true });
+    A.text(g, 'T-MINUS', W / 2, 500, 18, '#8fb4cc', { font: A.FT, weight: 700, spacing: 6 });
+    A.text(g, left ? `${mm}:${ss}` : 'DEPLOYING', W / 2, 550, 58, left <= 10 ? '#ff6060' : '#eaf6ff', { font: A.FT, weight: 900, glow: left <= 10 ? '#ff2020' : '#4ab8ff', blur: 16 });
+  }
+  // bottom line + rotating ticker
+  A.text(g, S0.line, W / 2, H - 150, 34, '#ffffff', { weight: 700, stroke: 'rgba(0,0,0,0.7)', strokeW: 6 });
+  A.panel(g, 140, H - 106, W - 280, 64, { accent: '#ffd27a', cut: 12 });
+  const i = Math.floor(t / 6) % TICKER.length, f = t % 6, a = Math.min(1, f * 3, (6 - f) * 3);
+  A.text(g, TICKER[i], W / 2, H - 73, 24, '#ffe7a8', { font: A.FT, weight: 700, spacing: 2, alpha: a });
+  S.brackets(g, 40, 40, W - 80, H - 80, A.rgba('#9fd8ff', 0.5), 70, 3);
+  A.text(g, `◉ LIVE FEED · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, 70, 70, 18, Math.sin(t * 4) > 0 ? '#ff5050' : '#a33', { align: 'left', font: A.FT, weight: 700, spacing: 3 });
+  requestAnimationFrame(frame);
+}
+Promise.all([document.fonts.load('900 80px "Orbitron"'), document.fonts.load('700 20px "Rajdhani"')]).then(() => requestAnimationFrame(frame), () => requestAnimationFrame(frame));
+</script>
+</body>
+</html>

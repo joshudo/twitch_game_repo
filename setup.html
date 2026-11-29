@@ -33,6 +33,15 @@
   <p>Fill this in, copy the URL, and add it to OBS as a <b>Browser Source</b> (1920 × 1080). Everything is stored in the URL. Nothing is sent anywhere except Twitch chat and StreamElements.</p>
 
   <div class="card">
+    <label style="margin-top:0">Game</label>
+    <select id="game" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px">
+      <option value="bb">Blob Brawl: cartoon battle royale, rounds of about 2 minutes</option>
+      <option value="vf">VOIDFRONT: sci-fi faction war, wars of about 3 to 5 minutes</option>
+    </select>
+    <small>Both games use the same channel, tips and chat bot settings. You can add both to OBS as separate sources.</small>
+  </div>
+
+  <div class="card">
     <label>Twitch channel name</label>
     <input id="channel" placeholder="yourchannel">
     <small>Chat is read anonymously. No login needed.</small>
@@ -70,7 +79,35 @@
     <div class="warn">The bot token can post in chat as that account. Treat it like a password and keep it off stream. If the bot is a <b>moderator</b> in your channel it can post more often and won't get rate-limited.</div>
   </div>
 
-  <div class="card">
+  <div class="card vf-only" style="display:none">
+    <h2 style="margin-top:0">War settings</h2>
+    <div class="row">
+      <div><label>Factions</label><select id="vf_factions" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="2">2 (Helios vs Cobalt)</option><option value="3">3 (+ Ashen)</option></select></div>
+      <div><label>Briefing (sec)</label><input id="vf_briefing" type="number" value="40"></div>
+      <div><label>War length (sec)</label><input id="vf_warTime" type="number" value="300"></div>
+      <div><label>Score to win</label><input id="vf_scoreLimit" type="number" value="300"></div>
+    </div>
+    <div class="row">
+      <div><label>AI per side</label><input id="vf_fillBots" type="number" value="14"><small>sides are topped up to this many</small></div>
+      <div><label>Volume</label><input id="vf_volume" type="number" step="0.1" value="0.5"></div>
+      <div><label>Announcer voice</label><select id="vf_voice" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select></div>
+      <div><label>Radio chatter</label><select id="vf_comms" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select></div>
+    </div>
+    <h2>Support prices</h2>
+    <div class="row">
+      <div><label>Drop pod</label><input id="vf_tierPod" type="number" value="1"></div>
+      <div><label>Orbital strike</label><input id="vf_tierOrbital" type="number" value="3"></div>
+      <div><label>Assault walker</label><input id="vf_tierWalker" type="number" value="5"></div>
+      <div><label>Capital barrage</label><input id="vf_tierCapital" type="number" value="10"></div>
+    </div>
+    <div class="row3">
+      <div><label>Bits per $1</label><input id="vf_bitsPerDollar" type="number" value="100"></div>
+      <div><label>Sub value ($)</label><input id="vf_subValue" type="number" value="5"></div>
+      <div><label>Currency symbol</label><input id="vf_currency" value="$"></div>
+    </div>
+  </div>
+
+  <div class="card bb-only">
     <h2 style="margin-top:0">Round settings</h2>
     <div class="row">
       <div><label>Lobby (sec)</label><input id="lobby" type="number" value="45"></div>
@@ -81,7 +118,7 @@
     <label><input id="transparent" type="checkbox"> Transparent background (overlay on top of gameplay)</label>
   </div>
 
-  <div class="card">
+  <div class="card bb-only">
     <h2 style="margin-top:0">Power-up prices</h2>
     <small>Tips use these dollar values. Bits are converted at <b>bits per $1</b>. A sub counts as the sub value.</small>
     <div class="row">
@@ -109,12 +146,23 @@
   <ol>
     <li>Sources → <b>+</b> → <b>Browser</b>. Paste the URL. Width <code>1920</code>, height <code>1080</code>.</li>
     <li>Tick <b>Control audio via OBS</b> so the game sounds go to your stream mix.</li>
-    <li>Moderators and you can type <code>!bb start</code>, <code>!bb reset</code> and <code>!bb bots</code> in chat.</li>
-    <li>To test, right-click the source → <b>Interact</b>, then press <code>J</code> join, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>H</code> hype, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+    <li class="bb-only">Moderators and you can type <code>!bb start</code>, <code>!bb reset</code> and <code>!bb bots</code> in chat.</li>
+    <li class="bb-only">To test, right-click the source → <b>Interact</b>, then press <code>J</code> join, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>H</code> hype, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+    <li class="vf-only" style="display:none">Moderators and you can type <code>!vf start</code> (skip the briefing), <code>!vf end</code> and <code>!vf reset</code> in chat.</li>
+    <li class="vf-only" style="display:none">To test, right-click the source → <b>Interact</b>, then press <code>J</code> enlist, <code>1</code>–<code>4</code> each support tier, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+    <li class="vf-only" style="display:none">Animated scenes: <code>war-scenes.html?scene=starting&amp;minutes=5</code>, <code>?scene=brb</code>, <code>?scene=ending&amp;winner=cobalt</code>.</li>
   </ol>
 </main>
 <script>
-  const ids = ['channel', 'se_token', 'bot_name', 'bot_token', 'replies', 'lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'];
+  const common = ['channel', 'se_token', 'bot_name', 'bot_token', 'replies'];
+  const GAMES = {
+    bb: { file: 'index.html', ids: ['lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'], demo: { demo: 1, lobby: 15 } },
+    vf: { file: 'war.html', ids: ['vf_factions', 'vf_briefing', 'vf_warTime', 'vf_scoreLimit', 'vf_fillBots', 'vf_volume', 'vf_voice', 'vf_comms', 'vf_tierPod', 'vf_tierOrbital', 'vf_tierWalker', 'vf_tierCapital', 'vf_bitsPerDollar', 'vf_subValue', 'vf_currency'], demo: { demo: 1, briefing: 15 } },
+  };
+  const game = () => document.getElementById('game').value;
+  const ids = () => common.concat(GAMES[game()].ids);
+  const param = id => id.replace(/^vf_/, '');
+  document.getElementById('game').value = localStorage.getItem('bb.setup.game') || 'bb';
 
   // ---- Twitch OAuth (implicit grant) for the chat bot: token comes back in the URL #hash ----
   const $ = id => document.getElementById(id);
@@ -153,17 +201,21 @@
     } catch (e) { $('botStatus').textContent = 'Could not verify the token: ' + e.message; }
   })();
   const defaults = {};
-  ids.forEach(id => defaults[id] = document.getElementById(id).value);
-  const base = location.href.replace(/setup\.html.*$/, 'index.html').replace(/\/$/, '/index.html');
+  common.concat(GAMES.bb.ids, GAMES.vf.ids).forEach(id => defaults[id] = document.getElementById(id).value);
+  const folder = location.href.replace(/[#?].*$/, '').replace(/setup\.html$/, '').replace(/\/?$/, '/');
+  const base = () => folder + GAMES[game()].file;
   function build(extra) {
     const p = new URLSearchParams();
-    ids.forEach(id => { const v = document.getElementById(id).value.trim(); if (v && v !== defaults[id]) p.set(id, v); });
-    if (document.getElementById('transparent').checked) p.set('transparent', '1');
+    ids().forEach(id => { const v = document.getElementById(id).value.trim(); if (v && v !== defaults[id]) p.set(param(id), v); });
+    if (game() === 'bb' && document.getElementById('transparent').checked) p.set('transparent', '1');
     if (extra) for (const k in extra) p.set(k, extra[k]);
     const q = p.toString();
-    return base + (q ? '?' + q : '');
+    return base() + (q ? '?' + q : '');
   }
   function update() {
+    localStorage.setItem('bb.setup.game', game());
+    document.querySelectorAll('.bb-only').forEach(e => e.style.display = game() === 'bb' ? '' : 'none');
+    document.querySelectorAll('.vf-only').forEach(e => e.style.display = game() === 'vf' ? '' : 'none');
     // the most common mistake: bot connected but no channel to join
     const ch = document.getElementById('channel');
     const missing = !ch.value.trim() && (document.getElementById('bot_token').value.trim() || document.getElementById('se_token').value.trim());
@@ -171,8 +223,7 @@
     ch.placeholder = missing ? 'REQUIRED — your Twitch channel name' : 'yourchannel';
     document.getElementById('out').value = build();
     document.getElementById('preview').href = build();
-    const d = new URLSearchParams({ demo: 1, lobby: 15 });
-    document.getElementById('demo').href = base + '?' + d;
+    document.getElementById('demo').href = base() + '?' + new URLSearchParams(GAMES[game()].demo);
   }
   document.querySelectorAll('input, select').forEach(i => i.addEventListener('input', update));
   document.getElementById('copy').onclick = () => {
