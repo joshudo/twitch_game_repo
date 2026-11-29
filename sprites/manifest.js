@@ -23,27 +23,27 @@ BB.SPRITES = {
   "walker_helios": {
    "file": "walker_helios.png",
    "baked": false,
-   "v": 1795987913303
+   "v": 1795989073126
   },
   "tank_helios": {
    "file": "tank_helios.png",
    "baked": false,
-   "v": 1795987970841
+   "v": 1795989158207
   },
   "turret_helios": {
    "file": "turret_helios.png",
    "baked": false,
-   "v": 1795987975052
+   "v": 1795989163490
   },
   "gunship_helios": {
    "file": "gunship_helios.png",
    "baked": false,
-   "v": 1795988024132
+   "v": 1795989234186
   },
   "shadow_helios": {
    "file": "shadow_helios.png",
    "baked": false,
-   "v": 1795988028136
+   "v": 1795989240088
   },
   "trooper_cobalt": {
    "file": "trooper_cobalt.png",
@@ -68,27 +68,27 @@ BB.SPRITES = {
   "walker_cobalt": {
    "file": "walker_cobalt.png",
    "baked": false,
-   "v": 1795987932813
+   "v": 1795989102674
   },
   "tank_cobalt": {
    "file": "tank_cobalt.png",
    "baked": false,
-   "v": 1795987993646
+   "v": 1795989189883
   },
   "turret_cobalt": {
    "file": "turret_cobalt.png",
    "baked": false,
-   "v": 1795987997756
+   "v": 1795989195302
   },
   "gunship_cobalt": {
    "file": "gunship_cobalt.png",
    "baked": false,
-   "v": 1795988031220
+   "v": 1795989245280
   },
   "shadow_cobalt": {
    "file": "shadow_cobalt.png",
    "baked": false,
-   "v": 1795988035267
+   "v": 1795989250541
   },
   "trooper_ashen": {
    "file": "trooper_ashen.png",
@@ -113,27 +113,27 @@ BB.SPRITES = {
   "walker_ashen": {
    "file": "walker_ashen.png",
    "baked": false,
-   "v": 1795987951954
+   "v": 1795989131346
   },
   "tank_ashen": {
    "file": "tank_ashen.png",
    "baked": false,
-   "v": 1795988016789
+   "v": 1795989222970
   },
   "turret_ashen": {
    "file": "turret_ashen.png",
    "baked": false,
-   "v": 1795988020984
+   "v": 1795989228392
   },
   "gunship_ashen": {
    "file": "gunship_ashen.png",
    "baked": false,
-   "v": 1795988038425
+   "v": 1795989255422
   },
   "shadow_ashen": {
    "file": "shadow_ashen.png",
    "baked": false,
-   "v": 1795988042388
+   "v": 1795989260338
   },
   "trooper_helios": {
    "file": "trooper_helios.png",

@@ -386,6 +386,24 @@ def infantry(cls, fac):
     action(arm, 'die', [(1 + i * 2, die(i / 6)) for i in range(7)], hid)
     return arm
 
+# ---------------- vehicle detail helpers ----------------
+def piston(name, a, b_, r, m_outer, m_inner):
+    """hydraulic piston between two points: fat sleeve on the first half, thin rod on the second"""
+    a, b_ = Vector(a), Vector(b_); d = b_ - a; L = d.length
+    q = d.to_track_quat('Z', 'Y').to_euler()
+    deg = tuple(math.degrees(x) for x in q)
+    s1 = cyl(name + 'Sleeve', r, L * 0.55, tuple(a + d * 0.275), deg, m=m_outer, seg=12)
+    s2 = cyl(name + 'Rod', r * 0.5, L * 0.55, tuple(a + d * 0.72), deg, m=m_inner, seg=10)
+    return [s1, s2]
+
+def wheel(name, x, y, z, r, w, M, hub=True):
+    out = [cyl(name, r, w, (x, y, z), (90, 0, 0), m=M['black'], seg=20)]
+    if hub:
+        side = 1 if y > 0 else -1
+        out += [cyl(name + 'Hub', r * 0.62, w * 0.25, (x, y + side * w * 0.5, z), (90, 0, 0), m=M['metal'], seg=16),
+                cyl(name + 'Cap', r * 0.25, w * 0.35, (x, y + side * w * 0.6, z), (90, 0, 0), m=M['armorD'], seg=10)]
+    return out
+
 # ---------------- walker ----------------
 def walker(fac):
     p, M = PAL[fac], materials(PAL[fac])
@@ -394,41 +412,74 @@ def walker(fac):
         ('hip', (0, 0, 2.5), (0, 0, 2.9), 'root'),
         ('thigh.L', (0, 0.62, 2.45), (0.45, 0.7, 1.45), 'hip'), ('shin.L', (0.45, 0.7, 1.45), (-0.2, 0.7, 0.35), 'thigh.L'),
         ('thigh.R', (0, -0.62, 2.45), (0.45, -0.7, 1.45), 'hip'), ('shin.R', (0.45, -0.7, 1.45), (-0.2, -0.7, 0.35), 'thigh.R'),
-        ('muzzle', (2.4, -1.05, 3.05), (2.6, -1.05, 3.05), 'hip'),
+        ('muzzle', (2.55, -1.05, 3.05), (2.7, -1.05, 3.05), 'hip'),
     ])
     for s, y in (('L', 0.7), ('R', -0.7)):
-        th = box('Thigh' + s, (0.38, 0.32, 1.15), (0.22, y, 1.95), (0, -24, 0), m=M['armorD'])
-        tp = box('ThighArmor' + s, (0.12, 0.36, 0.8), (0.42, y, 2.0), (0, -24, 0), m=M['armor'])
-        kn = cyl('Knee' + s, 0.24, 0.42, (0.45, y, 1.45), (90, 0, 0), m=M['metal'])
-        sh = box('Shin' + s, (0.3, 0.28, 1.2), (0.12, y, 0.9), (0, 30, 0), m=M['armorD'], taper=(0.8, 0.9))
-        sp = box('ShinPlate' + s, (0.1, 0.3, 0.9), (0.28, y, 0.95), (0, 30, 0), m=M['accent'])
-        ft = box('Foot' + s, (0.95, 0.42, 0.2), (0.0, y, 0.1), m=M['black'], taper=(0.8, 0.9))
-        toe = box('Toe' + s, (0.3, 0.44, 0.14), (0.45, y, 0.08), m=M['metal'], taper=(0.6, 1))
-        attach(arm, 'thigh.' + s, th, tp)
-        attach(arm, 'shin.' + s, kn, sh, sp, ft, toe)
+        sd = 1 if y > 0 else -1
+        thigh = [rbox('Thigh' + s, (0.4, 0.34, 1.15), (0.22, y, 1.95), (0, -24, 0), m=M['armorD'], r=0.08),
+                 rbox('ThighArmor' + s, (0.14, 0.38, 0.85), (0.44, y, 2.0), (0, -24, 0), m=M['armor'], r=0.06),
+                 rbox('ThighStripe' + s, (0.15, 0.39, 0.1), (0.46, y, 2.15), (0, -24, 0), m=M['accent'], r=0.02),
+                 cyl('HipJoint' + s, 0.3, 0.46, (0, y, 2.45), (90, 0, 0), m=M['metal'], seg=24),
+                 cyl('HipCap' + s, 0.2, 0.5, (0, y, 2.45), (90, 0, 0), m=M['armorD'], seg=20),
+                 *piston('ThighPiston' + s, (-0.15, y + sd * 0.22, 2.3), (0.3, y + sd * 0.22, 1.55), 0.07, M['armorD'], M['metal']),
+                 *rivets('ThighRivet' + s, [(0.52, y + 0.12, 2.25), (0.52, y - 0.12, 2.25), (0.4, y + 0.12, 1.8), (0.4, y - 0.12, 1.8)], M['metal'], 0.025)]
+        shin = [cyl('Knee' + s, 0.26, 0.46, (0.45, y, 1.45), (90, 0, 0), m=M['metal'], seg=24),
+                cyl('KneeCap' + s, 0.16, 0.5, (0.45, y, 1.45), (90, 0, 0), m=M['accent'], seg=20),
+                rbox('Shin' + s, (0.3, 0.3, 1.2), (0.12, y, 0.9), (0, 30, 0), m=M['armorD'], r=0.07, taper=(0.8, 0.9)),
+                rbox('ShinPlate' + s, (0.12, 0.32, 0.95), (0.29, y, 0.95), (0, 30, 0), m=M['armor'], r=0.05),
+                *piston('ShinPiston' + s, (0.35, y + sd * 0.2, 1.3), (-0.05, y + sd * 0.2, 0.45), 0.055, M['armorD'], M['metal']),
+                cyl('Ankle' + s, 0.15, 0.36, (-0.2, y, 0.35), (90, 0, 0), m=M['metal'], seg=18),
+                rbox('Foot' + s, (0.55, 0.4, 0.18), (-0.1, y, 0.12), m=M['black'], r=0.06),
+                *[rbox(f'Toe{s}{i}', (0.42, 0.12, 0.12), (0.3, y + (i - 1) * 0.15, 0.08), (0, 0, (i - 1) * 18), m=M['metal'], r=0.04, taper=(0.5, 0.8)) for i in range(3)],
+                rbox('Heel' + s, (0.3, 0.14, 0.12), (-0.45, y, 0.08), m=M['metal'], r=0.04, taper=(0.5, 0.8))]
+        attach(arm, 'thigh.' + s, *thigh)
+        attach(arm, 'shin.' + s, *shin)
     hull = [
-        box('Hip', (0.9, 1.6, 0.4), (0, 0, 2.45), m=M['metal']),
-        box('Body', (1.8, 1.6, 0.95), (0.1, 0, 3.0), m=M['armor'], taper=(0.85, 0.9), bevel=0.04),
-        box('Belly', (1.5, 1.3, 0.25), (0.1, 0, 2.5), m=M['armorD']),
-        box('Cockpit', (0.6, 1.0, 0.5), (0.95, 0, 3.15), m=M['armorD'], taper=(0.6, 0.85), bevel=0.04),
-        box('Canopy', (0.08, 0.7, 0.3), (1.22, 0, 3.18), (0, -25, 0), m=M['glow'], bevel=0.01),
-        box('Stripe', (1.82, 1.62, 0.12), (0.1, 0, 2.78), m=M['accent'], bevel=0.005),
-        box('Exhaust', (0.35, 0.8, 0.5), (-0.85, 0, 3.15), m=M['metal']),
-        cyl('Vent1', 0.1, 0.4, (-0.85, 0.25, 3.5), m=M['black']), cyl('Vent2', 0.1, 0.4, (-0.85, -0.25, 3.5), m=M['black']),
-        cyl('Mast', 0.02, 0.6, (-0.4, 0.55, 3.75), m=M['black']), ball('Beacon', 0.05, (-0.4, 0.55, 4.07), m=mat('Red', srgb('FF3030'), 0, 0.3, 8)),
+        rbox('Hip', (0.95, 1.5, 0.42), (0, 0, 2.45), m=M['metal'], r=0.1),
+        rbox('Body', (1.8, 1.6, 0.95), (0.1, 0, 3.0), m=M['armor'], r=0.14, taper=(0.86, 0.9)),
+        rbox('BodyTop', (1.3, 1.25, 0.18), (0.0, 0, 3.52), m=M['armorD'], r=0.06),
+        rbox('Belly', (1.5, 1.3, 0.26), (0.1, 0, 2.5), m=M['armorD'], r=0.08),
+        rbox('SidePlateL', (1.3, 0.08, 0.6), (0.1, 0.78, 3.0), m=M['armorD'], r=0.03),
+        rbox('SidePlateR', (1.3, 0.08, 0.6), (0.1, -0.78, 3.0), m=M['armorD'], r=0.03),
+        rbox('Cockpit', (0.65, 1.05, 0.55), (0.95, 0, 3.15), m=M['armorD'], r=0.1, taper=(0.6, 0.85)),
+        rbox('Canopy', (0.1, 0.75, 0.32), (1.22, 0, 3.18), (0, -25, 0), m=M['glass'], r=0.04),
+        rbox('CanopyGlow', (0.04, 0.6, 0.06), (1.26, 0, 3.2), (0, -25, 0), m=M['glow'], r=0.01),
+        rbox('CanopyFrame', (0.12, 0.08, 0.36), (1.22, 0, 3.18), (0, -25, 0), m=M['metal'], r=0.02),
+        rbox('Stripe', (1.84, 1.64, 0.1), (0.1, 0, 2.78), m=M['accent'], r=0.02),
+        rbox('Exhaust', (0.4, 0.85, 0.55), (-0.88, 0, 3.15), m=M['metal'], r=0.06),
+        *[box(f'Fin{i}', (0.42, 0.04, 0.42), (-0.9, -0.3 + i * 0.12, 3.15), m=M['black'], bevel=0) for i in range(6)],
+        cyl('Stack1', 0.09, 0.5, (-0.9, 0.3, 3.6), m=M['black'], seg=12), cyl('Stack2', 0.09, 0.5, (-0.9, -0.3, 3.6), m=M['black'], seg=12),
+        cyl('StackRim1', 0.11, 0.06, (-0.9, 0.3, 3.86), m=M['metal'], seg=12), cyl('StackRim2', 0.11, 0.06, (-0.9, -0.3, 3.86), m=M['metal'], seg=12),
+        # sensor mast and missile box on the back
+        cyl('Mast', 0.025, 0.7, (-0.4, 0.55, 3.85), m=M['black']), ball('Beacon', 0.055, (-0.4, 0.55, 4.22), m=mat('Red', srgb('FF3030'), 0, 0.3, 8)),
+        rbox('MissileBox', (0.7, 0.6, 0.35), (-0.25, 0.35, 3.78), m=M['armorD'], r=0.05),
+        *[cyl(f'Missile{i}', 0.06, 0.05, (0.11, 0.2 + (i % 3) * 0.15, 3.7 + (i // 3) * 0.16), (0, 90, 0), m=M['accent'], seg=10) for i in range(6)],
+        rbox('Sensor', (0.25, 0.3, 0.18), (0.6, -0.35, 3.66), m=M['metal'], r=0.04), ball('SensorLens', 0.06, (0.73, -0.35, 3.66), m=M['glow']),
+        ball('LampL', 0.06, (1.25, 0.45, 2.85), m=M['glow']), ball('LampR', 0.06, (1.25, -0.45, 2.85), m=M['glow']),
         # main cannon (right) and rotary gun (left)
-        box('CannonMount', (0.6, 0.45, 0.55), (0.3, -1.0, 3.05), m=M['armorD']),
-        cyl('Cannon', 0.17, 2.0, (1.3, -1.05, 3.05), (0, 90, 0), m=M['metal'], seg=20),
-        cyl('CannonBrake', 0.23, 0.3, (2.25, -1.05, 3.05), (0, 90, 0), m=M['black']),
-        cyl('CannonRing', 0.2, 0.12, (0.65, -1.05, 3.05), (0, 90, 0), m=M['accent']),
-        box('GunMount', (0.5, 0.4, 0.45), (0.3, 1.0, 3.0), m=M['armorD']),
-        *[cyl(f'Rotary{i}', 0.05, 1.1, (1.0, 1.0 + 0.09 * math.cos(i * 1.05), 3.0 + 0.09 * math.sin(i * 1.05)), (0, 90, 0), m=M['black'], seg=8) for i in range(6)],
+        rbox('CannonMount', (0.65, 0.5, 0.6), (0.3, -1.0, 3.05), m=M['armorD'], r=0.08),
+        cyl('CannonShroud', 0.22, 0.7, (0.95, -1.05, 3.05), (0, 90, 0), m=M['armor'], seg=24),
+        cyl('Cannon', 0.15, 1.6, (1.65, -1.05, 3.05), (0, 90, 0), m=M['metal'], seg=20),
+        *[cyl(f'CannonRib{i}', 0.17, 0.05, (1.35 + i * 0.25, -1.05, 3.05), (0, 90, 0), m=M['armorD'], seg=20) for i in range(4)],
+        cyl('CannonBrake', 0.23, 0.32, (2.4, -1.05, 3.05), (0, 90, 0), m=M['black'], seg=20),
+        cyl('CannonRing', 0.24, 0.12, (0.65, -1.05, 3.05), (0, 90, 0), m=M['accent'], seg=24),
+        rbox('GunMount', (0.55, 0.45, 0.5), (0.3, 1.0, 3.0), m=M['armorD'], r=0.07),
+        cyl('RotaryHousing', 0.19, 0.4, (0.75, 1.0, 3.0), (0, 90, 0), m=M['armor'], seg=20),
+        *[cyl(f'Rotary{i}', 0.045, 0.9, (1.3, 1.0 + 0.1 * math.cos(i * 1.05), 3.0 + 0.1 * math.sin(i * 1.05)), (0, 90, 0), m=M['black'], seg=8) for i in range(6)],
+        cyl('RotaryClamp', 0.15, 0.06, (1.55, 1.0, 3.0), (0, 90, 0), m=M['metal'], seg=16),
+        cyl('AmmoFeed', 0.05, 0.6, (0.3, 0.75, 2.75), (0, 70, 0), m=M['accent'], seg=10),
     ]
-    if fac == 'cobalt': hull.append(box('CannonCoil', (1.6, 0.03, 0.03), (1.3, -0.85, 3.2), m=M['glow'], bevel=0))
-    if fac == 'ashen': hull += [cyl(f'Spike{i}', 0.07, 0.5, (-0.5 + i * 0.45, 0, 3.6), (0, -20, 0), m=M['bone'], r2=0.0, seg=8) for i in range(4)]
+    if fac == 'cobalt':
+        hull += [rbox('CannonCoil', (1.5, 0.03, 0.03), (1.65, -0.86, 3.2), m=M['glow'], r=0.01),
+                 rbox('SeamL', (1.2, 0.02, 0.03), (0.1, 0.82, 3.2), m=M['glow'], r=0.01), rbox('SeamR', (1.2, 0.02, 0.03), (0.1, -0.82, 3.2), m=M['glow'], r=0.01)]
+    if fac == 'ashen':
+        hull += [cyl(f'Spike{i}', 0.07, 0.55, (-0.5 + i * 0.4, 0, 3.75), (0, -20, 0), m=M['bone'], r2=0.0, seg=8) for i in range(4)]
+        hull += [rbox('SkullPlate', (0.1, 0.5, 0.4), (1.3, 0, 2.7), m=M['bone'], r=0.08, taper=(0.8, 0.7))]
     attach(arm, 'hip', *hull)
-    flash = cyl('MuzzleFlash', 0.25, 0.7, (2.65, -1.05, 3.05), (0, 90, 0), m=M['flash'], r2=0.0, seg=10)
-    attach(arm, 'muzzle', flash)
+    flash = [cyl('MuzzleFlash', 0.28, 0.8, (2.95, -1.05, 3.05), (0, 90, 0), m=M['flash'], r2=0.0, seg=10),
+             box('FlashStarA', (0.7, 0.03, 0.55), (2.7, -1.05, 3.05), m=M['flash'], bevel=0, taper=(0.2, 1)),
+             box('FlashStarB', (0.7, 0.55, 0.03), (2.7, -1.05, 3.05), m=M['flash'], bevel=0)]
+    attach(arm, 'muzzle', *flash)
     hid = ('muzzle',)
     def walk_pose(ph):
         def f(a):
@@ -450,68 +501,107 @@ def walker(fac):
 def tank(fac):
     p, M = PAL[fac], materials(PAL[fac])
     hover = fac == 'cobalt'
-    # everything sits on the hull's real top surface
-    if hover: hz, hh = 0.85, 0.5      # hull centre height, hull thickness (floats on four glowing pads)
-    else:     hz, hh = 0.98, 0.7      # tracked
+    if hover: hz, hh = 0.85, 0.5
+    else:     hz, hh = 0.98, 0.7
     top = hz + hh / 2
-    tz = top + 0.27                   # turret centre
+    tz = top + 0.27
     arm = rig([
         ('root', (0, 0, 0), (0, 0, 0.5), None),
         ('turret', (-0.2, 0, tz - 0.15), (-0.2, 0, tz + 0.2), 'root'),
         ('barrel', (0.4, 0, tz), (1.0, 0, tz), 'turret'),
-        ('muzzle', (2.75, 0, tz), (2.9, 0, tz), 'barrel'),
+        ('muzzle', (2.85, 0, tz), (3.0, 0, tz), 'barrel'),
     ])
     hull = []
     if hover:
-        hull += [box('Hull', (4.0, 2.2, hh), (-0.1, 0, hz), m=M['armor'], taper=(0.88, 0.8), bevel=0.05),
-                 box('Prow', (1.1, 1.7, hh * 0.8), (2.35, 0, hz - 0.05), (0, 0, 0), m=M['armor'], taper=(0.25, 0.55), bevel=0.04),
-                 box('Underside', (3.8, 1.9, 0.22), (0, 0, hz - hh / 2 - 0.08), m=M['armorD'])]
+        hull += [rbox('Hull', (4.0, 2.2, hh), (-0.1, 0, hz), m=M['armor'], r=0.14, taper=(0.88, 0.8)),
+                 rbox('Prow', (1.1, 1.7, hh * 0.8), (2.35, 0, hz - 0.05), m=M['armor'], r=0.1, taper=(0.25, 0.55)),
+                 rbox('Underside', (3.8, 1.9, 0.22), (0, 0, hz - hh / 2 - 0.08), m=M['armorD'], r=0.06),
+                 rbox('SideL', (3.2, 0.06, 0.3), (-0.1, 1.08, hz), m=M['armorD'], r=0.02), rbox('SideR', (3.2, 0.06, 0.3), (-0.1, -1.08, hz), m=M['armorD'], r=0.02),
+                 rbox('SeamL', (3.0, 0.02, 0.03), (-0.1, 1.11, hz + 0.05), m=M['glow'], r=0.01), rbox('SeamR', (3.0, 0.02, 0.03), (-0.1, -1.11, hz + 0.05), m=M['glow'], r=0.01)]
         pads = ((1.35, 0.85), (1.35, -0.85), (-1.35, 0.85), (-1.35, -0.85))
-        hull += [cyl(f'HoverPad{i}', 0.36, 0.2, (x, y, hz - hh / 2 - 0.2), m=M['metal']) for i, (x, y) in enumerate(pads)]
-        hull += [cyl(f'HoverGlow{i}', 0.3, 0.04, (x, y, hz - hh / 2 - 0.32), m=M['glow']) for i, (x, y) in enumerate(pads)]
-        hull += [box(f'Fin{s}', (1.4, 0.06, 0.3), (-1.2, y, top + 0.1), (0, 0, 0), m=M['armorD'], taper=(0.5, 1), shift=(-0.3, 0)) for s, y in (('L', 0.8), ('R', -0.8))]
+        for i, (x, y) in enumerate(pads):
+            hull += [cyl(f'HoverPad{i}', 0.38, 0.22, (x, y, hz - hh / 2 - 0.2), m=M['metal'], seg=24),
+                     cyl(f'HoverRim{i}', 0.42, 0.06, (x, y, hz - hh / 2 - 0.1), m=M['armorD'], seg=24),
+                     cyl(f'HoverGlow{i}', 0.3, 0.04, (x, y, hz - hh / 2 - 0.33), m=M['glow'], seg=24),
+                     *[box(f'HoverVane{i}{k}', (0.56, 0.03, 0.04), (x, y, hz - hh / 2 - 0.3), (0, 0, k * 45), m=M['black'], bevel=0) for k in range(4)]]
+        hull += [rbox(f'Fin{s}', (1.4, 0.06, 0.32), (-1.2, y, top + 0.1), m=M['armorD'], r=0.02, taper=(0.5, 1), shift=(-0.3, 0)) for s, y in (('L', 0.8), ('R', -0.8))]
         lights = (2.55, 0.32, hz - 0.02)
     else:
         for s, y in (('L', 1.05), ('R', -1.05)):
-            hull += [box('Track' + s, (4.4, 0.55, 0.72), (0, y, 0.38), m=M['black'], bevel=0.14)]
-            hull += [box(f'Tread{s}{i}', (0.12, 0.58, 0.06), (-1.95 + i * 0.355, y, 0.76), m=M['metal'], bevel=0.0) for i in range(12)]
-            hull += [cyl(f'Wheel{s}{i}', 0.22, 0.6, (-1.6 + i * 0.8, y, 0.36), (90, 0, 0), m=M['metal']) for i in range(5)]
-            hull += [box('Skirt' + s, (3.7, 0.08, 0.38), (0, y + (0.31 if y > 0 else -0.31), 0.62), m=M['armorD'])]
-        hull += [box('Hull', (3.9, 1.7, hh), (-0.1, 0, hz), m=M['armor'], taper=(0.94, 0.9), bevel=0.05),
-                 # sloped front plate
-                 box('Glacis', (0.95, 1.66, 0.12), (2.05, 0, hz + 0.05), (0, 32, 0), m=M['armor'], bevel=0.03),
-                 box('NoseBlock', (0.5, 1.6, hh * 0.55), (2.0, 0, hz - 0.18), m=M['armorD'])]
+            sd = 1 if y > 0 else -1
+            hull += [rbox('Track' + s, (4.4, 0.55, 0.74), (0, y, 0.38), m=M['black'], r=0.3),
+                     *[box(f'Tread{s}{i}', (0.13, 0.6, 0.06), (-1.98 + i * 0.33, y, 0.77), m=M['metal'], bevel=0.008) for i in range(13)],
+                     *[box(f'TreadF{s}{i}', (0.06, 0.6, 0.13), (2.22, y, 0.18 + i * 0.16), m=M['metal'], bevel=0.008) for i in range(3)]]
+            hull += wheel('Sprocket' + s, 1.85, y + sd * 0.02, 0.4, 0.28, 0.62, M)
+            hull += wheel('Idler' + s, -1.85, y + sd * 0.02, 0.4, 0.26, 0.62, M)
+            for i in range(5): hull += wheel(f'Wheel{s}{i}', -1.25 + i * 0.62, y + sd * 0.02, 0.3, 0.24, 0.6, M)
+            hull += [cyl(f'Roller{s}{i}', 0.08, 0.5, (-0.9 + i * 0.9, y, 0.68), (90, 0, 0), m=M['metal'], seg=12) for i in range(3)]
+            # segmented side skirts with bolts
+            hull += [rbox(f'Skirt{s}{i}', (0.86, 0.07, 0.4), (-1.35 + i * 0.9, y + sd * 0.31, 0.6), m=M['armorD'] if i % 2 else M['armor'], r=0.02) for i in range(4)]
+            hull += rivets('SkirtBolt' + s, [(-1.7 + i * 0.45, y + sd * 0.35, 0.74) for i in range(8)], M['metal'], 0.025)
+            hull += [rbox('Fender' + s, (4.1, 0.6, 0.06), (0, y, 0.8), m=M['armorD'], r=0.02)]
+        hull += [rbox('Hull', (3.9, 1.7, hh), (-0.1, 0, hz), m=M['armor'], r=0.1, taper=(0.94, 0.9)),
+                 rbox('Glacis', (0.95, 1.66, 0.12), (2.05, 0, hz + 0.05), (0, 32, 0), m=M['armor'], r=0.04),
+                 rbox('NoseBlock', (0.5, 1.6, hh * 0.55), (2.0, 0, hz - 0.18), m=M['armorD'], r=0.05),
+                 *[rbox(f'SpareTrack{i}', (0.05, 0.35, 0.09), (2.22, -0.55 + i * 0.37, hz + 0.12), (0, 32, 0), m=M['metal'], r=0.015) for i in range(4)],
+                 rbox('ToolboxL', (0.7, 0.28, 0.2), (-0.6, 0.85, 0.93), m=M['armorD'], r=0.03),
+                 rbox('ToolboxR', (0.5, 0.28, 0.2), (0.6, -0.85, 0.93), m=M['armorD'], r=0.03),
+                 cyl('JerryCanL', 0.09, 0.3, (-1.4, 0.85, 0.98), (0, 90, 0), m=M['accent'], seg=10),
+                 cyl('TowHookL', 0.05, 0.12, (2.25, 0.6, 0.55), (0, 90, 0), m=M['black'], seg=8),
+                 cyl('TowHookR', 0.05, 0.12, (2.25, -0.6, 0.55), (0, 90, 0), m=M['black'], seg=8)]
         lights = (2.28, 0.6, hz - 0.08)
-    hull += [box('Stripe', (0.28, 1.4 if not hover else 1.5, 0.04), (1.25, 0, top + 0.01), m=M['accent'], bevel=0.005),
-             box('EngineDeck', (1.1, 1.2, 0.1), (-1.45, 0, top + 0.05), m=M['metal']),
-             *[box(f'Grille{i}', (0.06, 1.0, 0.04), (-1.85 + i * 0.16, 0, top + 0.12), m=M['black'], bevel=0) for i in range(6)],
-             box('Exhaust', (0.2, 0.5, 0.25), (-2.05, 0.45, top - 0.05), m=M['black']),
-             ball('HeadlightL', 0.07, (lights[0], lights[1], lights[2]), m=M['glow']),
-             ball('HeadlightR', 0.07, (lights[0], -lights[1], lights[2]), m=M['glow'])]
+    hull += [rbox('Stripe', (0.28, 1.4 if not hover else 1.5, 0.04), (1.25, 0, top + 0.01), m=M['accent'], r=0.01),
+             rbox('EngineDeck', (1.15, 1.25, 0.12), (-1.45, 0, top + 0.05), m=M['metal'], r=0.03),
+             *[box(f'Grille{i}', (0.06, 1.05, 0.04), (-1.88 + i * 0.15, 0, top + 0.12), m=M['black'], bevel=0) for i in range(7)],
+             cyl('ExhaustA', 0.08, 0.35, (-2.05, 0.45, top - 0.02), (0, 90, 0), m=M['black'], seg=12),
+             cyl('ExhaustB', 0.08, 0.35, (-2.05, -0.45, top - 0.02), (0, 90, 0), m=M['black'], seg=12),
+             rbox('HatchDriver', (0.35, 0.4, 0.08), (1.0, 0.45, top + 0.04), m=M['armorD'], r=0.03),
+             *[rbox(f'Periscope{i}', (0.07, 0.08, 0.06), (1.2, 0.3 + i * 0.12, top + 0.08), m=M['glass'], r=0.01) for i in range(3)],
+             ball('HeadlightL', 0.075, lights, m=M['glow']), ball('HeadlightR', 0.075, (lights[0], -lights[1], lights[2]), m=M['glow']),
+             rbox('LightGuardL', (0.04, 0.2, 0.14), (lights[0] + 0.06, lights[1], lights[2]), m=M['black'], r=0.01),
+             rbox('LightGuardR', (0.04, 0.2, 0.14), (lights[0] + 0.06, -lights[1], lights[2]), m=M['black'], r=0.01),
+             cyl('Emblem', 0.09, 0.02, (-0.75, 0.55, top + 0.02), m=M['accent'], seg=20)]
     if fac == 'ashen':
         for i in range(5):
             hull += [cyl(f'HullSpikeL{i}', 0.08, 0.45, (-1.5 + i * 0.75, 0.82, top + 0.15), (-30, 0, 0), m=M['bone'], r2=0.0, seg=8),
                      cyl(f'HullSpikeR{i}', 0.08, 0.45, (-1.5 + i * 0.75, -0.82, top + 0.15), (30, 0, 0), m=M['bone'], r2=0.0, seg=8)]
-        hull += [box('Ram', (0.3, 1.9, 0.4), (2.3, 0, 0.55), m=M['metal'], taper=(0.4, 1))]
+        hull += [rbox('Ram', (0.3, 1.9, 0.42), (2.35, 0, 0.55), m=M['metal'], r=0.04, taper=(0.4, 1)),
+                 *[cyl(f'RamTooth{i}', 0.06, 0.3, (2.55, -0.75 + i * 0.3, 0.5), (0, 90, 0), m=M['bone'], r2=0.0, seg=8) for i in range(6)],
+                 rbox('ScrapPlate', (1.0, 0.04, 0.5), (0.2, 1.02, 1.0), (8, 0, 4), m=M['metal'], r=0.01)]
     attach(arm, 'root', *hull)
+    # ---- turret (every part named Turret_* so the renderer can split hull and turret) ----
     if fac == 'cobalt':
         turret = [cyl('Turret_Base', 0.82, 0.5, (-0.2, 0, tz), m=M['armor'], r2=0.62, seg=6),
-                  box('Turret_Stripe', (0.08, 1.0, 0.06), (0.3, 0, tz + 0.24), m=M['glow'], bevel=0)]
+                  cyl('Turret_Core', 0.22, 0.08, (-0.2, 0, tz + 0.27), m=M['glow'], seg=6),
+                  *[rbox(f'Turret_Rail{s}', (1.1, 0.06, 0.06), (0.1, sy * 0.45, tz + 0.18), m=M['glow'], r=0.015) for s, sy in (('L', 1), ('R', -1))]]
     else:
-        turret = [box('Turret_Base', (1.7, 1.35, 0.52), (-0.2, 0, tz), m=M['armor'], taper=(0.82, 0.85), bevel=0.05),
-                  box('Turret_Stripe', (0.16, 1.37, 0.53), (0.3, 0, tz), m=M['accent'], bevel=0.005)]
-    turret += [box('Turret_Hatch', (0.45, 0.45, 0.1), (-0.55, 0.25, tz + 0.29), m=M['armorD']),
-               box('Turret_Sensor', (0.2, 0.15, 0.15), (0.3, 0.52, tz + 0.2), m=M['metal']),
-               ball('Turret_Lens', 0.05, (0.41, 0.52, tz + 0.2), m=M['glow']),
-               cyl('Turret_Mg', 0.03, 0.5, (0.0, -0.4, tz + 0.38), (0, 90, 0), m=M['black'], seg=8)]
+        turret = [rbox('Turret_Base', (1.7, 1.35, 0.52), (-0.2, 0, tz), m=M['armor'], r=0.1, taper=(0.82, 0.85)),
+                  rbox('Turret_Cheek', (0.5, 1.45, 0.3), (0.45, 0, tz - 0.05), m=M['armor'], r=0.06, taper=(0.6, 0.9)),
+                  rbox('Turret_Stripe', (0.16, 1.37, 0.53), (0.3, 0, tz), m=M['accent'], r=0.01)]
+    turret += [rbox('Turret_Bustle', (0.6, 1.1, 0.36), (-1.1, 0, tz + 0.02), m=M['armorD'], r=0.05),
+               *[box(f'Turret_Rack{i}', (0.04, 1.15, 0.04), (-1.25 + i * 0.15, 0, tz + 0.21), m=M['black'], bevel=0) for i in range(3)],
+               cyl('Turret_Cupola', 0.2, 0.18, (-0.55, 0.3, tz + 0.33), m=M['armorD'], seg=16),
+               cyl('Turret_CupolaLid', 0.18, 0.05, (-0.55, 0.3, tz + 0.44), m=M['armor'], seg=16),
+               *[rbox(f'Turret_Scope{i}', (0.06, 0.07, 0.05), (-0.55 + 0.19 * math.cos(a), 0.3 + 0.19 * math.sin(a), tz + 0.36), m=M['glass'], r=0.01) for i, a in enumerate((0, 1.2, -1.2))],
+               rbox('Turret_Sensor', (0.24, 0.18, 0.18), (0.3, 0.54, tz + 0.2), m=M['metal'], r=0.03),
+               ball('Turret_Lens', 0.06, (0.43, 0.54, tz + 0.2), m=M['glow']),
+               cyl('Turret_Mg', 0.03, 0.55, (0.05, -0.42, tz + 0.4), (0, 90, 0), m=M['black'], seg=8),
+               rbox('Turret_MgMount', (0.18, 0.1, 0.12), (-0.25, -0.42, tz + 0.36), m=M['metal'], r=0.02),
+               *[cyl(f'Turret_Smoke{s}{i}', 0.045, 0.16, (0.15, sy * (0.62 + i * 0.06), tz + 0.1 + i * 0.08), (0, 60, 0), m=M['black'], seg=8) for s, sy in (('L', 1), ('R', -1)) for i in range(3)],
+               cyl('Turret_Antenna', 0.01, 0.9, (-1.25, -0.4, tz + 0.65), (0, -10, 0), m=M['black'], seg=6)]
     if fac == 'ashen': turret += [cyl(f'Turret_Spike{i}', 0.06, 0.35, (-0.6 + i * 0.4, 0, tz + 0.4), (0, -20, 0), m=M['bone'], r2=0.0, seg=8) for i in range(3)]
-    barrel = [box('Turret_Mantlet', (0.4, 0.6, 0.4), (0.6, 0, tz), m=M['armorD']),
-              cyl('Turret_Barrel', 0.11, 2.1, (1.75, 0, tz), (0, 90, 0), m=M['metal'], seg=16),
-              cyl('Turret_Brake', 0.16, 0.3, (2.75, 0, tz), (0, 90, 0), m=M['black'])]
-    if fac == 'cobalt': barrel.append(box('Turret_Coil', (1.8, 0.04, 0.04), (1.75, 0, tz + 0.14), m=M['glow'], bevel=0))
+    barrel = [rbox('Turret_Mantlet', (0.42, 0.65, 0.42), (0.6, 0, tz), m=M['armorD'], r=0.06),
+              cyl('Turret_Barrel', 0.1, 2.25, (1.8, 0, tz), (0, 90, 0), m=M['metal'], seg=18),
+              *[cyl(f'Turret_Sleeve{i}', 0.125, 0.35, (1.1 + i * 0.45, 0, tz), (0, 90, 0), m=M['armorD'], seg=18) for i in range(2)],
+              cyl('Turret_Evacuator', 0.15, 0.3, (2.15, 0, tz), (0, 90, 0), m=M['armor'], seg=18),
+              cyl('Turret_Brake', 0.16, 0.32, (2.85, 0, tz), (0, 90, 0), m=M['black'], seg=18),
+              *[box(f'Turret_BrakeSlot{s}', (0.18, 0.04, 0.12), (2.85, sy * 0.15, tz), m=M['metal'], bevel=0) for s, sy in (('L', 1), ('R', -1))]]
+    if fac == 'cobalt': barrel.append(rbox('Turret_Coil', (1.8, 0.04, 0.04), (1.8, 0, tz + 0.14), m=M['glow'], r=0.01))
     attach(arm, 'turret', *turret)
     attach(arm, 'barrel', *barrel)
-    attach(arm, 'muzzle', cyl('Turret_Flash', 0.3, 0.9, (3.25, 0, tz), (0, 90, 0), m=M['flash'], r2=0.0, seg=10))
+    attach(arm, 'muzzle', cyl('Turret_Flash', 0.32, 0.95, (3.45, 0, tz), (0, 90, 0), m=M['flash'], r2=0.0, seg=10),
+           box('Turret_FlashStarA', (0.8, 0.03, 0.6), (3.2, 0, tz), m=M['flash'], bevel=0, taper=(0.2, 1)),
+           box('Turret_FlashStarB', (0.8, 0.6, 0.03), (3.2, 0, tz), m=M['flash'], bevel=0))
     hid = ('muzzle',)
     action(arm, 'aim', [(1, lambda a: None)], hid)
     def fire(kick, fl):
@@ -528,22 +618,48 @@ def gunship(fac):
     z = 2.0
     arm = rig([('root', (0, 0, 0), (0, 0, 0.5), None), ('body', (0, 0, z), (0.5, 0, z), 'root')])
     parts = [
-        box('Fuselage', (4.6, 1.1, 0.75), (0, 0, z), m=M['armor'], taper=(0.9, 0.75), bevel=0.06),
-        box('Nose', (1.4, 0.9, 0.6), (2.6, 0, z - 0.05), m=M['armor'], taper=(0.25, 0.5), shift=(0.3, 0), bevel=0.04),
-        box('Canopy', (1.0, 0.6, 0.35), (1.5, 0, z + 0.45), m=M['glass'], taper=(0.6, 0.8), bevel=0.06),
-        box('Belly', (3.6, 0.9, 0.25), (-0.1, 0, z - 0.45), m=M['armorD']),
-        box('Tail', (1.2, 0.4, 0.9), (-2.4, 0, z + 0.45), m=M['armorD'], taper=(0.5, 0.6), shift=(-0.35, 0)),
-        box('Stripe', (0.4, 1.12, 0.77), (0.3, 0, z), m=M['accent'], bevel=0.005),
+        rbox('Fuselage', (4.6, 1.1, 0.78), (0, 0, z), m=M['armor'], r=0.2, taper=(0.9, 0.75)),
+        rbox('Spine', (3.2, 0.5, 0.2), (-0.4, 0, z + 0.45), m=M['armorD'], r=0.08),
+        rbox('Nose', (1.4, 0.9, 0.62), (2.6, 0, z - 0.05), m=M['armor'], r=0.15, taper=(0.25, 0.5), shift=(0.3, 0)),
+        rbox('Canopy', (1.05, 0.62, 0.38), (1.5, 0, z + 0.45), m=M['glass'], r=0.14, taper=(0.6, 0.8)),
+        rbox('CanopyFrame', (1.1, 0.06, 0.4), (1.5, 0, z + 0.46), m=M['metal'], r=0.02, taper=(0.6, 1)),
+        rbox('CanopyGlow', (0.3, 0.05, 0.03), (1.3, 0, z + 0.6), m=M['glow'], r=0.01),
+        rbox('Belly', (3.6, 0.9, 0.26), (-0.1, 0, z - 0.45), m=M['armorD'], r=0.08),
+        rbox('IntakeL', (0.8, 0.25, 0.35), (0.6, 0.6, z + 0.1), m=M['metal'], r=0.06), rbox('IntakeR', (0.8, 0.25, 0.35), (0.6, -0.6, z + 0.1), m=M['metal'], r=0.06),
+        rbox('IntakeMouthL', (0.05, 0.2, 0.28), (1.0, 0.6, z + 0.1), m=M['black'], r=0.02), rbox('IntakeMouthR', (0.05, 0.2, 0.28), (1.0, -0.6, z + 0.1), m=M['black'], r=0.02),
+        rbox('Tail', (1.2, 0.4, 0.9), (-2.4, 0, z + 0.45), m=M['armorD'], r=0.06, taper=(0.5, 0.6), shift=(-0.35, 0)),
+        rbox('TailFinL', (0.8, 0.06, 0.6), (-2.3, 0.45, z + 0.5), (20, 0, 0), m=M['armor'], r=0.02, taper=(0.5, 1), shift=(-0.3, 0)),
+        rbox('TailFinR', (0.8, 0.06, 0.6), (-2.3, -0.45, z + 0.5), (-20, 0, 0), m=M['armor'], r=0.02, taper=(0.5, 1), shift=(-0.3, 0)),
+        rbox('Stripe', (0.4, 1.12, 0.8), (0.3, 0, z), m=M['accent'], r=0.02),
+        # chin sensor turret with cannon
+        ball('ChinTurret', 0.2, (2.0, 0, z - 0.45), m=M['armorD']),
+        cyl('ChinGun', 0.04, 0.6, (2.35, 0, z - 0.5), (0, 90, 0), m=M['black'], seg=8),
+        ball('ChinLens', 0.07, (2.15, 0.12, z - 0.4), m=M['glow']),
+        cyl('SkidL', 0.04, 2.0, (-0.1, 0.42, z - 0.7), (0, 90, 0), m=M['metal'], seg=8), cyl('SkidR', 0.04, 2.0, (-0.1, -0.42, z - 0.7), (0, 90, 0), m=M['metal'], seg=8),
+        cyl('Emblem', 0.18, 0.02, (-0.6, 0, z + 0.56), m=M['white'] if fac != 'ashen' else M['bone'], seg=24),
     ]
     for s, y in (('L', 1), ('R', -1)):
-        parts += [box('Wing' + s, (1.5, 2.6, 0.14), (-0.3, y * 1.7, z + 0.05), m=M['armorD'], taper=(0.55, 1), shift=(-0.4, 0), bevel=0.02),
-                  cyl('Engine' + s, 0.32, 1.6, (-0.5, y * 2.7, z), (0, 90, 0), m=M['metal'], seg=20),
-                  cyl('EngineIntake' + s, 0.34, 0.2, (0.3, y * 2.7, z), (0, 90, 0), m=M['armor']),
-                  cyl('EngineGlow' + s, 0.26, 0.05, (-1.32, y * 2.7, z), (0, 90, 0), m=M['glow']),
-                  box('WingTip' + s, (0.4, 0.1, 0.1), (-0.6, y * 3.05, z + 0.05), m=M['accent']),
-                  cyl('Pod' + s, 0.12, 1.0, (0.6, y * 1.25, z - 0.25), (0, 90, 0), m=M['black'], seg=12)]
-    if fac == 'ashen': parts += [cyl(f'Fin{i}', 0.08, 0.5, (-1.5 + i * 0.7, 0, z + 0.55), (0, -25, 0), m=M['bone'], r2=0.0, seg=8) for i in range(3)]
-    if fac == 'cobalt': parts += [box('Spine', (3.4, 0.05, 0.05), (0, 0, z + 0.4), m=M['glow'], bevel=0)]
+        parts += [rbox('Wing' + s, (1.5, 2.6, 0.14), (-0.3, y * 1.7, z + 0.05), m=M['armorD'], r=0.05, taper=(0.55, 1), shift=(-0.4, 0)),
+                  rbox('WingStripe' + s, (0.25, 2.3, 0.15), (0.05, y * 1.6, z + 0.05), m=M['accent'], r=0.02, taper=(0.6, 1)),
+                  *[box(f'WingPanel{s}{i}', (1.0, 0.02, 0.16), (-0.35, y * (0.9 + i * 0.55), z + 0.05), m=M['black'], bevel=0) for i in range(3)],
+                  # ducted engine: shroud, fan blades, hub, glowing exhaust ring
+                  cyl('Engine' + s, 0.36, 1.5, (-0.5, y * 2.75, z), (0, 90, 0), m=M['metal'], seg=28),
+                  cyl('EngineLip' + s, 0.4, 0.16, (0.25, y * 2.75, z), (0, 90, 0), m=M['armor'], seg=28),
+                  cyl('EngineBand' + s, 0.385, 0.12, (-0.5, y * 2.75, z), (0, 90, 0), m=M['accent'], seg=28),
+                  *[box(f'Blade{s}{k}', (0.03, 0.56, 0.08), (0.3, y * 2.75, z), (k * 30, 0, 0), m=M['black'], bevel=0) for k in range(6)],
+                  cyl('Spinner' + s, 0.1, 0.18, (0.36, y * 2.75, z), (0, 90, 0), m=M['armorD'], r2=0.02, seg=12),
+                  cyl('EngineGlow' + s, 0.28, 0.05, (-1.27, y * 2.75, z), (0, 90, 0), m=M['glow'], seg=28),
+                  cyl('Nozzle' + s, 0.3, 0.2, (-1.2, y * 2.75, z), (0, 90, 0), m=M['black'], r2=0.34, seg=28),
+                  rbox('WingTip' + s, (0.45, 0.1, 0.12), (-0.6, y * 3.15, z + 0.05), m=M['accent'], r=0.03),
+                  ball('NavLight' + s, 0.05, (-0.6, y * 3.22, z + 0.05), m=mat('Nav' + s, srgb('FF3030') if y > 0 else srgb('30FF60'), 0, 0.3, 8)),
+                  # missile pods
+                  rbox('Pod' + s, (1.1, 0.32, 0.32), (0.55, y * 1.3, z - 0.27), m=M['armorD'], r=0.06),
+                  *[cyl(f'PodTube{s}{i}', 0.06, 0.08, (1.1, y * 1.3 + (i % 2 - 0.5) * 0.15, z - 0.27 + (i // 2 - 0.5) * 0.15), (0, 90, 0), m=M['black'], seg=10) for i in range(4)],
+                  *[cyl(f'PodTip{s}{i}', 0.045, 0.1, (1.15, y * 1.3 + (i % 2 - 0.5) * 0.15, z - 0.27 + (i // 2 - 0.5) * 0.15), (0, 90, 0), m=M['accent'], r2=0.0, seg=10) for i in range(4)]]
+    if fac == 'ashen': parts += [cyl(f'Fin{i}', 0.08, 0.5, (-1.5 + i * 0.7, 0, z + 0.62), (0, -25, 0), m=M['bone'], r2=0.0, seg=8) for i in range(3)] + \
+        [rbox('ScrapL', (0.8, 0.04, 0.35), (0.0, 0.58, z - 0.1), (6, 0, 5), m=M['metal'], r=0.01)]
+    if fac == 'cobalt': parts += [rbox('SpineGlow', (3.0, 0.05, 0.05), (-0.4, 0, z + 0.56), m=M['glow'], r=0.01),
+                                  rbox('BellyGlow', (2.4, 0.5, 0.03), (-0.1, 0, z - 0.59), m=M['glow'], r=0.01)]
     attach(arm, 'body', *parts)
     action(arm, 'fly', [(1, lambda a: rot(a, 'body', (1, 0, 0), 0)), (5, lambda a: move(a, 'body', (0, 0, 0.06))), (9, lambda a: None)])
     return arm
