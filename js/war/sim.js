@@ -73,6 +73,7 @@
       if (p.type === 'wall') for (const k of [-1, 1]) G.obstacles.push({ x: p.x + Math.cos(p.a) * 28 * k, y: p.y + Math.sin(p.a) * 28 * k, r: 28, low: true });
       else G.obstacles.push({ x: p.x, y: p.y, r: p.type === 'trap' ? 20 : 38, low: true });
     }
+    for (const d of C.decor) if (d.block) G.obstacles.push({ x: d.x, y: d.y, r: d.block });
     for (const s of G.side) G.obstacles.push({ x: s.hq.x, y: s.hq.y, r: HQ_R });
     buildNav();
   }

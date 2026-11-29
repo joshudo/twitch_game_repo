@@ -56,4 +56,15 @@ foreach ($k in $sk) {
   $sheet = if ($type -eq 'prop') { "prop_$k" } elseif ($k -like 'gate_*') { $k } else { "bld_$k" }
   Run-Blender "models\structures\$k.blend --background --python tools\blender\render_sprites.py -- --type $type --out renders\$sheet --sheet $sheet"
 }
+# ---- terrain scenery: rock formations, crystals, trees, pylons, wrecks ----
+$envKeys = 'boulder', 'boulder2', 'mesa', 'mesa2', 'spire', 'crystal', 'small', 'tree', 'pylon', 'pipe', 'barrels', 'bones', 'plant', 'hulk'
+$ek = @($envKeys | Where-Object { -not $only -or ($only -contains $_) })
+if ($ek.Count -and -not $SkipBuild) {
+  "Building $($ek.Count) scenery models..."
+  Run-Blender "--background --factory-startup --python tools\blender\build_environment.py -- --out models\environment --only $($ek -join ',')"
+}
+foreach ($k in $ek) {
+  "Rendering env_$k"
+  Run-Blender "models\environment\$k.blend --background --python tools\blender\render_sprites.py -- --type structure --out renders\env_$k --sheet env_$k"
+}
 "Done in $([int]((Get-Date) - $t0).TotalMinutes) min. Reload the game (or the OBS source) to see the new art."

@@ -209,6 +209,76 @@ BB.SPRITES = {
    "file": "prop_trap.png",
    "baked": false,
    "v": 1795990820348
+  },
+  "env_mesa": {
+   "file": "env_mesa.png",
+   "baked": false,
+   "v": 1795994756331
+  },
+  "env_crystal": {
+   "file": "env_crystal.png",
+   "baked": false,
+   "v": 1795994891215
+  },
+  "env_bones": {
+   "file": "env_bones.png",
+   "baked": false,
+   "v": 1795994791712
+  },
+  "env_boulder": {
+   "file": "env_boulder.png",
+   "baked": false,
+   "v": 1795994748442
+  },
+  "env_boulder2": {
+   "file": "env_boulder2.png",
+   "baked": false,
+   "v": 1795994752167
+  },
+  "env_mesa2": {
+   "file": "env_mesa2.png",
+   "baked": false,
+   "v": 1795994760642
+  },
+  "env_spire": {
+   "file": "env_spire.png",
+   "baked": false,
+   "v": 1795994764489
+  },
+  "env_small": {
+   "file": "env_small.png",
+   "baked": false,
+   "v": 1795994772197
+  },
+  "env_tree": {
+   "file": "env_tree.png",
+   "baked": false,
+   "v": 1795994775899
+  },
+  "env_pylon": {
+   "file": "env_pylon.png",
+   "baked": false,
+   "v": 1795994779545
+  },
+  "env_pipe": {
+   "file": "env_pipe.png",
+   "baked": false,
+   "v": 1795994783934
+  },
+  "env_barrels": {
+   "file": "env_barrels.png",
+   "baked": false,
+   "v": 1795994787539
+  },
+  "env_plant": {
+   "file": "env_plant.png",
+   "baked": false,
+   "v": 1795994795702
+  },
+  "env_hulk": {
+   "file": "env_hulk.png",
+   "baked": false,
+   "v": 1795994801121
   }
  }
 };

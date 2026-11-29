@@ -161,10 +161,38 @@
       const x = 80 + r() * (WW - 160), y = 80 + r() * (WH - 160), rad = 30 + r() * r() * 110;
       if (rockFree(x, y, rad)) rockList.push([x, y, rad]);
     }
-    return { nf, seed, WW, WH, PW, PH, nodes, links, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), structures, props,
+    // ---------------- scenery: dead trees, alien growth, pipelines, power lines, wrecks, bones, tar pools ----------------
+    const decor = [], pools = [];
+    const sceneFree = (x, y, rad) => inside(x, y, 80) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 520 : 330) + rad * 0.6) &&
+      links.every(([i, j]) => segDist(x, y, nodes[i], nodes[j]) > 70 + rad) && rockList.every(q => Math.hypot(q[0] - x, q[1] - y) > q[2] + rad + 10) &&
+      structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 20) && props.every(p => Math.hypot(p.x - x, p.y - y) > rad + 40) &&
+      decor.every(d => Math.hypot(d.x - x, d.y - y) > d.r + rad + 30) && pools.every(p => Math.hypot(p.x - x, p.y - y) > p.r + rad + 30);
+    const want = [['hulk', 2, 140], ['bones', 2, 140], ['pylon', 9, 40], ['pipe', 6, 120], ['tree', 26, 30], ['plant', 18, 40], ['barrels', 8, 30], ['small', 22, 30]];
+    for (const [type, count, rad] of want) {
+      for (let k = 0, tries = 0; k < count && tries < 600; tries++) {
+        let x, y;
+        if (type === 'barrels' || type === 'pylon') {           // these line the roads
+          const [i, j] = links[(r() * links.length) | 0], a = nodes[i], b = nodes[j], t = 0.2 + r() * 0.6, L = Math.hypot(b.x - a.x, b.y - a.y);
+          const side = r() < 0.5 ? -1 : 1, off = type === 'pylon' ? 150 + r() * 40 : 100 + r() * 40;
+          x = a.x + (b.x - a.x) * t - (b.y - a.y) / L * off * side; y = a.y + (b.y - a.y) * t + (b.x - a.x) / L * off * side;
+        } else { x = 80 + r() * (WW - 160); y = 80 + r() * (WH - 160); }
+        if (!sceneFree(x, y, rad)) continue;
+        decor.push({ type, x, y, r: rad, flip: r() < 0.5, s: type === 'tree' || type === 'plant' ? 0.8 + r() * 0.45 : 1,
+          block: type === 'hulk' ? 150 : type === 'pylon' ? 34 : type === 'bones' ? 0 : 0 });
+        k++;
+      }
+    }
+    for (let k = 0, tries = 0; k < 9 && tries < 500; tries++) {
+      const x = 100 + r() * (WW - 200), y = 100 + r() * (WH - 200), rad = 50 + r() * 60;
+      if (!sceneFree(x, y, rad)) continue;
+      pools.push({ x, y, r: rad, kind: r() < 0.6 ? 'tar' : 'toxic', seed: (r() * 1e6) | 0 }); k++;
+    }
+    return { nf, seed, WW, WH, PW, PH, nodes, links, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), structures, props, decor, pools,
       rocks: makeRocks(rockList, seed), center: { x: WW / 2, y: WH / 2 } };
   }
 
+  // visual footprint radius (px) of each sculpted rock sprite at scale 1
+  const ROCK_R = { boulder: 76, boulder2: 64, mesa: 132, mesa2: 150, spire: 72, crystal: 66, small: 40 };
   function makeRocks(list, seed) {
     const r = A.rng(seed);
     return list.map(([x, y, rad], i) => {
@@ -177,7 +205,9 @@
       for (let k = 0; k < 2 + rad / 30; k++) { const cx = SX(x) + (r() - 0.5) * rad, cy = SY(y) - h + (r() - 0.5) * rad * TILT * 0.8; cracks.push([cx, cy, cx + (r() - 0.5) * 24, cy + (r() - 0.5) * 10, cx + (r() - 0.5) * 40, cy + (r() - 0.5) * 14]); }
       const crystals = [];
       if (r() < 0.3) { const m = 2 + (r() * 4 | 0); for (let k = 0; k < m; k++) crystals.push([SX(x) + (r() - 0.5) * rad * 0.9, SY(y) - h + (r() - 0.3) * rad * TILT * 0.6, 0.5 + r() * 0.8, (r() - 0.5) * 0.7]); }
-      return { x, y, r: rad, h, top, cracks, crystals, col: ['#4a443d', '#463f39', '#4e4740', '#3f3b37', '#433a35'][i % 5] };
+      const variant = rad >= 95 ? (r() < 0.5 ? 'mesa' : 'mesa2') : crystals.length ? 'crystal' : rad >= 58 ? ['boulder', 'boulder2', 'spire'][(r() * 3) | 0] : (r() < 0.6 ? 'small' : 'boulder2');
+      const s = Math.max(0.6, Math.min(1.7, rad / ROCK_R[variant]));
+      return { x, y, r: rad, h, top, cracks, crystals, variant, s, flip: r() < 0.5, col: ['#4a443d', '#463f39', '#4e4740', '#3f3b37', '#433a35'][i % 5] };
     });
   }
 
@@ -198,6 +228,7 @@
     noiseLayer(g, r, 34, 13, ['#2b2723', '#201e1c', '#3a2b22', '#3b3833', '#2f2c28', '#252a2e'], 1);
     noiseLayer(g, r, 120, 44, ['#2e2a26', '#1d1b19', '#3d2e24', '#45413b', '#2a2d31'], 0.45);
     noiseLayer(g, r, 480, 175, ['#34302b', '#1f1d1b', '#3a332c', '#2b2825'], 0.25);
+    biomes(g, r, C);
     // void fissures: glowing cracks in the crust
     for (let i = 0; i < 7; i++) {
       let x = r() * PW, y = TOP + r() * (PH - TOP), a = r() * Math.PI * 2;
@@ -223,6 +254,41 @@
       path(); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 46; g.stroke();
       g.setLineDash([2, 7]); path(); g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 30; g.stroke();
       g.setLineDash([24, 30]); path(); g.strokeStyle = 'rgba(220,190,120,0.18)'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+      // tyre ruts, gravel shoulders, potholes and cracks along the road
+      g.lineCap = 'butt';
+      path(); g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 34; g.stroke();
+      path(); g.strokeStyle = '#38342f'; g.lineWidth = 26; g.stroke();
+      path(); g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 12; g.stroke();
+      g.setLineDash([24, 30]); path(); g.strokeStyle = 'rgba(220,190,120,0.16)'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+      const q = t => [(1 - t) * (1 - t) * SX(a.x) + 2 * (1 - t) * t * SX(mx) + t * t * SX(b.x), (1 - t) * (1 - t) * SY(a.y) + 2 * (1 - t) * t * SY(my) + t * t * SY(b.y)];
+      for (let k = 0; k < 40; k++) {
+        const t = r(), [x, y] = q(t), [x2, y2] = q(Math.min(1, t + 0.01)), ang = Math.atan2(y2 - y, x2 - x), side = r() < 0.5 ? -1 : 1;
+        const ox = -Math.sin(ang) * side, oy = Math.cos(ang) * side;
+        if (k < 26) { g.fillStyle = ['#4a453e', '#2a2723', '#57514a'][k % 3]; g.fillRect(x + ox * (30 + r() * 14), y + oy * (30 + r() * 14) * TILT, 2 + r() * 4, 2 + r() * 3); }
+        else if (k < 34) { const pr = 4 + r() * 7; g.fillStyle = 'rgba(10,9,8,0.7)'; A.ell(g, x + ox * r() * 18, y + oy * r() * 12, pr, pr * TILT); g.fill(); g.strokeStyle = 'rgba(200,180,160,0.08)'; g.lineWidth = 1; g.stroke(); }
+        else { let cx = x, cy = y; g.beginPath(); g.moveTo(cx, cy); for (let m = 0; m < 4; m++) { cx += (r() - 0.5) * 30; cy += (r() - 0.5) * 14; g.lineTo(cx, cy); } g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1; g.stroke(); }
+      }
+    }
+    // tar pits and toxic pools: dark glossy surfaces with a crusted rim (their glow is drawn live)
+    for (const p of C.pools) {
+      const x = SX(p.x), y = SY(p.y), rr = p.r;
+      g.save(); g.translate(x, y); g.scale(1, TILT);
+      const rim = g.createRadialGradient(0, 0, rr * 0.7, 0, 0, rr * 1.35); rim.addColorStop(0, 'rgba(20,18,16,0.8)'); rim.addColorStop(1, 'rgba(20,18,16,0)');
+      g.fillStyle = rim; g.beginPath(); g.arc(0, 0, rr * 1.35, 0, A.TAU); g.fill();
+      g.beginPath(); for (let k = 0; k <= 24; k++) { const a = k / 24 * A.TAU, d = rr * (0.85 + 0.15 * Math.sin(a * 3 + p.seed) + 0.06 * Math.sin(a * 7)); k ? g.lineTo(Math.cos(a) * d, Math.sin(a) * d) : g.moveTo(Math.cos(a) * d, Math.sin(a) * d); }
+      const body = g.createRadialGradient(-rr * 0.3, -rr * 0.3, 0, 0, 0, rr);
+      if (p.kind === 'tar') { body.addColorStop(0, '#24262a'); body.addColorStop(1, '#08090a'); } else { body.addColorStop(0, '#2a4a22'); body.addColorStop(1, '#0c1a0a'); }
+      g.fillStyle = body; g.fill(); g.strokeStyle = p.kind === 'tar' ? 'rgba(90,80,70,0.5)' : 'rgba(140,200,60,0.35)'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.10)'; A.ell(g, -rr * 0.25, -rr * 0.3, rr * 0.35, rr * 0.12); g.fill();
+      g.restore();
+    }
+    // dead scrub: tufts of dry grass across open ground
+    for (let i = 0; i < 1400; i++) {
+      const x = r() * PW, y = TOP + r() * (PH - TOP);
+      if (C.nodes.some(nd => Math.abs(SX(nd.x) - x) < 200 && Math.abs(SY(nd.y) - y) < 120)) continue;
+      const n = 4 + (r() * 6 | 0), col = ['rgba(70,64,48,0.8)', 'rgba(52,48,38,0.8)', 'rgba(90,80,58,0.7)'][i % 3];
+      g.strokeStyle = col; g.lineWidth = 1;
+      for (let k = 0; k < n; k++) { const a = -Math.PI / 2 + (r() - 0.5) * 1.6, l = 3 + r() * 6; g.beginPath(); g.moveTo(x + (r() - 0.5) * 4, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
     }
     // grit
     const n = (PW * PH) / 200;
@@ -276,7 +342,42 @@
     });
   }
 
+  // terrain zones painted under everything: wind-rippled ash dunes, rust sand, cracked salt flats, columnar basalt
+  function biomes(g, r, C) {
+    for (let i = 0; i < 34; i++) {
+      const cx = r() * PW, cy = TOP + r() * (PH - TOP), R = 220 + r() * 420, kind = i % 4;
+      const tone = ['#4a4640', '#4a3226', '#6a665e', '#1c1b1a'][kind];
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, R);
+      gr.addColorStop(0, A.rgba(tone, kind === 2 ? 0.35 : 0.45)); gr.addColorStop(1, A.rgba(tone, 0));
+      g.save(); g.translate(cx, cy); g.scale(1, TILT); g.translate(-cx, -cy); g.fillStyle = gr; g.fillRect(cx - R, cy - R, R * 2, R * 2); g.restore();
+      const fade = (x, y) => Math.max(0, 1 - Math.hypot(x - cx, (y - cy) / TILT) / R);
+      if (kind <= 1) {                       // ripples: gentle parallel waves
+        const ang = r() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang);
+        for (let k = -R; k < R; k += 9 + r() * 5) {
+          g.beginPath(); let started = false;
+          for (let t = -R; t <= R; t += 14) {
+            const lx = t, ly = k + Math.sin(t * 0.02 + k) * 6, x = cx + lx * ca - ly * sa, y = cy + (lx * sa + ly * ca) * TILT, f = fade(x, y);
+            if (f <= 0.05) { started = false; continue; }
+            started ? g.lineTo(x, y) : (g.moveTo(x, y), started = true);
+          }
+          g.strokeStyle = kind ? 'rgba(120,80,60,0.16)' : 'rgba(180,170,155,0.10)'; g.lineWidth = 1.5; g.stroke();
+          g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 1; g.translate(0, 2); g.stroke(); g.translate(0, -2);
+        }
+      } else {                                // polygon crack networks (salt flat / basalt columns)
+        const cell = kind === 2 ? 34 : 24;
+        for (let gx = cx - R; gx < cx + R; gx += cell) for (let gy = cy - R * TILT; gy < cy + R * TILT; gy += cell * TILT) {
+          const f = fade(gx, gy); if (f < 0.1) continue;
+          const x = gx + (r() - 0.5) * cell * 0.5, y = gy + (r() - 0.5) * cell * 0.3;
+          g.strokeStyle = kind === 2 ? `rgba(30,28,24,${0.35 * f})` : `rgba(0,0,0,${0.45 * f})`; g.lineWidth = 1;
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + cell * (0.8 + r() * 0.4), y + (r() - 0.5) * 6); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 8, y + cell * TILT * (0.8 + r() * 0.4)); g.stroke();
+          if (kind === 2 && r() < 0.3) { g.fillStyle = `rgba(220,215,200,${0.06 * f})`; g.fillRect(x + 3, y + 2, cell * 0.6, cell * TILT * 0.5); }
+        }
+      }
+    }
+  }
   function crater(g, x, y, rad, r) {
+    // ejecta rays thrown out by the impact
+    for (let i = 0; i < 9; i++) { const a = r() * A.TAU, l = rad * (1.3 + r() * 0.9); g.strokeStyle = 'rgba(15,13,11,0.22)'; g.lineWidth = 2 + r() * 4; g.beginPath(); g.moveTo(x + Math.cos(a) * rad * 0.8, y + Math.sin(a) * rad * 0.8 * TILT); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l * TILT); g.stroke(); }
     const gr = g.createRadialGradient(x, y - rad * 0.1, 0, x, y, rad);
     gr.addColorStop(0, 'rgba(8,7,6,0.7)'); gr.addColorStop(0.7, 'rgba(20,18,16,0.5)'); gr.addColorStop(1, 'rgba(20,18,16,0)');
     g.save(); g.translate(x, y); g.scale(1, TILT); g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rad, 0, A.TAU); g.fill();

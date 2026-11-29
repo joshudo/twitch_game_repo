@@ -44,6 +44,8 @@ window.BB = window.BB || {};
   const BUILDINGS = ['bunker', 'tower', 'gen', 'depot', 'turret', 'bay', 'ruin', 'wreck'];
   for (const b of BUILDINGS) KEYS['bld_' + b] = 'structure';
   for (const b of ['wall', 'sandbag', 'trap']) KEYS['prop_' + b] = 'prop';
+  const ENV = ['boulder', 'boulder2', 'mesa', 'mesa2', 'spire', 'crystal', 'small', 'tree', 'pylon', 'pipe', 'barrels', 'bones', 'plant', 'hulk'];
+  for (const e of ENV) KEYS['env_' + e] = 'structure';
   // layout helpers shared by the game and the sprite lab
   function layout(type, over) {
     const s = Object.assign({}, SPEC[type], over || {});

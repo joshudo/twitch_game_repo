@@ -130,6 +130,50 @@
     else { const c = Math.cos(pr.a), s2 = Math.sin(pr.a) * TILT; g.fillStyle = pr.type === 'sandbag' ? '#7a6a52' : '#6e6a63'; A.poly(g, [[-c * 50, -s2 * 50 - 30], [c * 50, s2 * 50 - 30], [c * 50, s2 * 50], [-c * 50, -s2 * 50]]); g.fill(); }
     g.restore();
   }
+  function drawDecor(g, d) {
+    const x = SX(d.x), y = SY(d.y);
+    if (!SP.drawStructure(g, 'env_' + d.type, x, y, d.s || 1, null, { flip: d.flip })) return;
+    if (d.type === 'barrels') {
+      A.glow(g, x, y - 40, 46, '#ff7a20', 0.55 + 0.25 * Math.sin(G.t * 11 + d.x));
+      if (Math.random() < 0.15) fx.part('ember', d.x + (Math.random() - 0.5) * 10, d.y, 45, { vz: 40 + Math.random() * 50, vx: 8, life: 1.2, size: 2, col: '#ffb060' });
+      if (Math.random() < 0.06) fx.smoke(d.x, d.y, 60, 1, 10, 0.3);
+    } else if (d.type === 'plant') A.glow(g, x, y - 50 * (d.s || 1), 60 * (d.s || 1), '#3af0d0', 0.18 + 0.1 * Math.sin(G.t * 1.7 + d.y));
+    else if (d.type === 'hulk' && Math.random() < 0.04) fx.smoke(d.x - 150, d.y, 40, 1, 16, 0.3);
+  }
+  // pools shimmer: slow glint on tar, sickly glow on toxic water
+  function drawPools(g, v) {
+    for (const p of G.cont.pools) {
+      const x = SX(p.x), y = SY(p.y);
+      if (x < v.x0 - 200 || x > v.x1 + 200 || y < v.y0 - 200 || y > v.y1 + 200) continue;
+      if (p.kind === 'toxic') A.glow(g, x, y, p.r * 1.3, '#7aff3a', 0.16 + 0.06 * Math.sin(G.t * 1.3 + p.seed), TILT);
+      else { const k = (G.t * 0.15 + p.seed) % 1; g.save(); g.globalAlpha = 0.18 * Math.sin(k * Math.PI); g.fillStyle = '#ffffff'; A.ell(g, x - p.r * 0.4 + k * p.r * 0.8, y - p.r * 0.15 * TILT, p.r * 0.25, p.r * 0.05); g.fill(); g.restore(); }
+      if (p.kind === 'toxic' && Math.random() < 0.02) fx.part('ember', p.x + (Math.random() - 0.5) * p.r, p.y + (Math.random() - 0.5) * p.r * 0.6, 2, { vz: 20, life: 1.5, size: 3, col: '#a0ff60' });
+    }
+  }
+  // drifting cloud shadows over the whole battlefield
+  const clouds = document.createElement('canvas'); clouds.width = 640; clouds.height = 360;
+  (() => { const c = clouds.getContext('2d'), r = A.rng(77); for (let i = 0; i < 26; i++) { const x = r() * 640, y = r() * 360, R = 40 + r() * 90;
+    for (const [dx, dy] of [[0, 0], [640, 0], [-640, 0], [0, 360], [0, -360]]) { const gr = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, R); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.fillRect(x + dx - R, y + dy - R, R * 2, R * 2); } } })();
+  function drawClouds(g, v) {
+    const TW = 3200, TH = 1800, ox = ((G.t * 14) % TW + TW) % TW, oy = ((G.t * 5) % TH + TH) % TH;
+    g.save(); g.globalAlpha = 0.32;
+    for (let tx = Math.floor((v.x0 - ox) / TW) * TW + ox; tx < v.x1; tx += TW) for (let ty = Math.floor((v.y0 - oy) / TH) * TH + oy; ty < v.y1; ty += TH) g.drawImage(clouds, tx, ty, TW, TH);
+    g.restore();
+  }
+  // wind-blown dust and ash in front of the camera
+  const dust = Array.from({ length: 140 }, () => ({ x: Math.random() * VW, y: Math.random() * VH, z: 0.3 + Math.random(), s: Math.random() }));
+  let lastDust = performance.now();
+  function drawDust(g) {
+    const now = performance.now(), dt = Math.min(0.05, (now - lastDust) / 1000); lastDust = now;
+    g.save();
+    for (const d of dust) {
+      d.x += (60 + 40 * Math.sin(G.t * 0.3)) * d.z * dt; d.y += (8 + Math.sin(G.t + d.s * 9) * 10) * d.z * dt;
+      if (d.x > VW + 10) { d.x = -10; d.y = Math.random() * VH; } if (d.y > VH + 10) d.y = -10;
+      g.fillStyle = d.s < 0.15 ? `rgba(60,58,54,${0.5 * d.z})` : `rgba(210,195,170,${0.16 * d.z})`;
+      const sz = d.s < 0.15 ? 2.5 * d.z : 1.4 * d.z; g.fillRect(d.x, d.y, sz * (d.s < 0.15 ? 1 : 3), sz);
+    }
+    g.restore();
+  }
   function drawWorld(g) {
     const v = cam.view(220);
     const sx = Math.max(0, v.x0), sy = Math.max(0, v.y0), sw = Math.min(W.PW, v.x1) - sx, sh = Math.min(W.PH, v.y1) - sy;
@@ -137,6 +181,7 @@
     drawLattice(g);
     drawPointRings(g);
     drawStrikeMarks(g);
+    drawPools(g, v);
     drawCorpses(g, v);
     const inView = (x, y, m = 0) => x > v.x0 - m && x < v.x1 + m && y > v.y0 - m && y < v.y1 + m;
     const list = [];
@@ -145,12 +190,14 @@
     for (const p of G.points) if (inView(SX(p.x), SY(p.y), 300)) list.push([SY(p.y), 'pylon', p]);
     for (const b of G.cont.structures) if (inView(SX(b.x), SY(b.y), 260)) list.push([SY(b.y) + b.r * TILT * 0.3, 'bld', b]);
     for (const pr of G.cont.props) if (inView(SX(pr.x), SY(pr.y), 80)) list.push([SY(pr.y), 'prop', pr]);
+    for (const d of G.cont.decor) if (inView(SX(d.x), SY(d.y), 260)) list.push([SY(d.y), 'decor', d]);
     for (const u of G.units) if (u.kind !== 'air' && inView(SX(u.x), SY(u.y), 80)) list.push([SY(u.y), 'unit', u]);
     for (const p of G.pods) if (inView(SX(p.x), SY(p.y), 80)) list.push([SY(p.y) + 1, 'pod', p]);
     list.sort((a, b) => a[0] - b[0]);
     for (const [, kind, o, p] of list) {
       if (kind === 'unit') drawUnit(g, o);
-      else if (kind === 'rock') A.rock(g, o, G.t);
+      else if (kind === 'rock') { if (!SP.drawStructure(g, 'env_' + o.variant, SX(o.x), SY(o.y), o.s, null, { flip: o.flip })) A.rock(g, o, G.t); }
+      else if (kind === 'decor') drawDecor(g, o);
       else if (kind === 'bld') drawStructure(g, o);
       else if (kind === 'prop') drawProp(g, o);
       else if (kind === 'hq') {
@@ -164,6 +211,7 @@
       } else if (kind === 'pylon') A.pylon(g, SX(o.x), SY(o.y), { color: o.owner >= 0 ? F[o.owner].color : A.NEUTRAL, letter: o.letter, t: G.t });
       else if (kind === 'pod') A.pod(g, SX(o.x), SY(o.y), o.z, o.f, { open: o.open });
     }
+    drawClouds(g, v);
     fx.drawSmoke(g);
     g.save(); g.globalCompositeOperation = 'lighter';
     for (const u of G.units) {
@@ -533,6 +581,7 @@
     g.restore();
     drawLabels(g);
     for (const b of G.barrages) A.capital(g, -700 + (b.t / b.dur) * (VW + 1400), 210, 0.8, b.f, G.t);
+    drawDust(g);
     if (fx.flashA > 0) { g.fillStyle = A.rgba(fx.flashC, fx.flashA * 0.6); g.fillRect(0, 0, VW, VH); }
     A.overlay(g, VW, VH, { vig: 0.5 });
     if (G.state === 'briefing') briefing(g);
