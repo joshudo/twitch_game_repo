@@ -1,0 +1,83 @@
+# Rendering VOIDFRONT sprites from 3D models in Blender
+
+`render_sprites.py` renders a 3D model into the exact frames the game's sprite sheets need. It uses the game's camera (orthographic, 35.5° down), light from the upper left, a transparent background with a soft ground shadow, and every stored direction and animation frame. Each frame is written as its own PNG, named like `walk_d0_f0.png`. You then drop the folder's PNGs onto `sprite-lab.html`, which packs them into a sheet and saves it as real art.
+
+It needs Blender 3.6 LTS or newer (free, from blender.org). The script runs in the background with no window.
+
+## 1. Try it without a model
+
+The script can build a simple test trooper. This checks the whole path: Blender → frames → sprite lab → game. In PowerShell, from the project folder (adjust the Blender path to your version):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" --background --python tools\blender\render_sprites.py -- --demo infantry --out renders\demo_trooper
+```
+
+It writes 85 frames (5 directions × 17 frames) to `renders\demo_trooper` in about a minute. Then:
+
+1. Run `node serve.js` and open http://localhost:8080/sprite-lab.html.
+2. Pick **trooper_helios** in the list, drop all the PNGs onto the import box, check the preview, then click **Save as real art**.
+3. Open the game: Helios riflemen now use the test model. To undo, click **Remove imported art** in the lab.
+
+## 2. Your own model
+
+Set up the `.blend` file like this:
+
+- **Ground origin.** The model touches the ground at the world origin: feet at z = 0, centred between the feet (or the middle of a vehicle's footprint).
+- **Facing.** The model faces **+X**. If it faces another way, pass `--forward -Y` (or `+Y`, `-X`).
+- **Animations.** One action per animation, named after the sheet animation:
+
+| Sheet | Actions | Frames rendered |
+|---|---|---|
+| infantry (`trooper`, `heavy`, `medic`, `sniper`) | `walk` (loop), `shoot`, `die` | 8 · 3 · 6 |
+| walker | `walk` (loop), `shoot` | 6 · 2 |
+| tank hull | `move` (loop, optional) | 4 |
+| turret | `aim` (optional), `fire` | 1 · 2 |
+| gunship | `fly` (loop, optional) | 2 |
+
+  If your actions have other names, map them, e.g. `--actions walk=Run,shoot=Fire_Rifle,die=Death_Back`. Each action is sampled evenly across its frame range. A missing action renders the rest pose, which is fine for vehicles.
+- **Muzzle flashes and glows.** Model them as emissive objects animated inside the `shoot`/`fire` actions. Faction colours: Helios `#FFA630`, Cobalt `#2FD4FF`, Ashen `#FF4B4B`.
+
+Then render each sheet into its own folder:
+
+```powershell
+$blender = "C:\Program Files\Blender Foundation\Blender 4.2\blender.exe"
+```
+```powershell
+& $blender models\trooper_helios.blend --background --python tools\blender\render_sprites.py -- --type infantry --out renders\trooper_helios
+```
+```powershell
+& $blender models\tank_helios.blend --background --python tools\blender\render_sprites.py -- --type tank --hide "Turret*" --out renders\tank_helios
+```
+```powershell
+& $blender models\tank_helios.blend --background --python tools\blender\render_sprites.py -- --type turret --only "Turret*" --out renders\turret_helios
+```
+```powershell
+& $blender models\gunship_helios.blend --background --python tools\blender\render_sprites.py -- --type gunship --out renders\gunship_helios
+```
+```powershell
+& $blender models\gunship_helios.blend --background --python tools\blender\render_sprites.py -- --type shadow --out renders\shadow_helios
+```
+
+Import each folder in the sprite lab under the matching name (`tank_helios`, `turret_helios`, …).
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--type` | `infantry`, `walker`, `tank`, `turret`, `gunship`, `shadow` |
+| `--out` | output folder |
+| `--actions` | map animation names to your actions: `walk=Run,shoot=Fire` |
+| `--rig` | the object that plays the actions (default: first armature, else first animated object) |
+| `--only` / `--hide` | render only / hide objects by name pattern, comma separated: `"Turret*,Barrel*"` |
+| `--forward` | the way the model faces: `+X` (default), `-X`, `+Y`, `-Y` |
+| `--ppu` | pixels per Blender unit. By default the model is fitted to the size the game draws it at: 60 px tall for troopers, 125 px for the walker, 150–160 px long for vehicles |
+| `--scale 2` | render a hi-res (2×) sheet for crisp close-ups; the lab detects it on import |
+| `--engine` | `cycles` (default, with ground shadow), `eevee` (faster, no ground shadow), `workbench` |
+| `--samples` | Cycles samples (default 32; frames are small, so this stays fast) |
+| `--no-light` | keep the scene's own lights instead of the standard key and fill sun |
+
+## How the camera matches the game
+
+The game draws the ground squashed to 0.58 of its depth, with heights at full size. An orthographic camera 35.5° above the ground gives the same ground squash (sin 35.5° = 0.58). Heights come out slightly shorter (×0.81), which reads fine; with the default size fitting, troopers still end up 60 px tall. The camera is shifted so the world origin lands on the anchor pixel of every cell, so frames line up with no manual alignment. Directions are made by rotating the model (not the camera), using the headings in `sprites/README.md`.
+
+This script was written against the Blender 3.6–4.x Python API, but it hasn't been run in Blender yet. If a version complains, the error names the line, so send it over.

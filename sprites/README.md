@@ -39,6 +39,7 @@ One PNG per unit type and faction, named `<type>_<faction>.png` (`helios`, `coba
 - Readability beats detail. A trooper is about 50 px tall on stream, so silhouettes and the faction colour have to read at that size.
 
 ### From 3D (Blender or any renderer)
+- **Blender:** `tools/blender/render_sprites.py` does all of the following automatically. See [`tools/blender/README.md`](../tools/blender/README.md).
 - Orthographic camera, elevation **35.5°** (sin = 0.58). Stretch the result vertically by about 1.23× if you want heights to match the code-drawn art exactly; it's optional.
 - Rotate the **model**, not the camera. Model headings for each stored direction (0° = facing east/right, positive = turning toward the camera):
 
