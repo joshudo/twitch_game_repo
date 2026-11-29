@@ -34,7 +34,11 @@
   }
 
   function connectTwitch(channel) {
-    if (!channel) return;
+    if (!channel) {
+      // the bot can't do anything without knowing whose chat to join
+      if (BB.cfg.bot_token) BB.status.bot = 'off — add &channel=YOURCHANNEL to the URL';
+      return;
+    }
     let retry = 1000;
     // With a bot token the same socket both reads chat and posts replies.
     // Without one (or if Twitch rejects it) we read anonymously and stay silent.

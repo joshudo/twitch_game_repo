@@ -164,6 +164,11 @@
     return base + (q ? '?' + q : '');
   }
   function update() {
+    // the most common mistake: bot connected but no channel to join
+    const ch = document.getElementById('channel');
+    const missing = !ch.value.trim() && (document.getElementById('bot_token').value.trim() || document.getElementById('se_token').value.trim());
+    ch.style.borderColor = missing ? '#ff3b6b' : '';
+    ch.placeholder = missing ? 'REQUIRED — your Twitch channel name' : 'yourchannel';
     document.getElementById('out').value = build();
     document.getElementById('preview').href = build();
     const d = new URLSearchParams({ demo: 1, lobby: 15 });
