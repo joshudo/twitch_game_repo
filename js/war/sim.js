@@ -195,19 +195,21 @@
     if (G.state === 'war') spawn(u, true); else u.alive = true;
     rebalance();
     if (G.state === 'briefing') formUp();
+    u.beaconAt = G.t; r.activeT = G.t;
     sfx.enlist();
     BB.events.emit('w:join', { name: r.name, f, late: G.state === 'war' });
     return r;
   }
   G.enlist = enlist;
-  function ack(r, icon) { if (r.unit) r.unit.ack = { icon, t: 1.8 }; }
+  // every chat command lights a beacon over the player's own soldier so they can find it on stream
+  function ack(r, icon) { if (r.unit) { r.unit.ack = { icon, t: 1.8 }; r.unit.beaconAt = G.t; } r.activeT = G.t; }
 
   // ---------------- chat ----------------
   const radioClean = s => s.replace(/\s+/g, ' ').trim().slice(0, 44) + (s.length > 44 ? '…' : '');
   G.chat = function (m) {
     const text = (m.text || '').trim(); if (!text) return;
     let r = G.roster.get(m.user);
-    if (r) r.lastSeen = now();
+    if (r) { r.lastSeen = now(); r.activeT = G.t; }
     const bang = text.search(/(^|\s)!/);
     if (bang < 0) {
       if (cfg.comms && r && r.unit && r.unit.alive && !/^https?:/i.test(text)) r.unit.radio = { text: radioClean(text), t: 4.5 };

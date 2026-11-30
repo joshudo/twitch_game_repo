@@ -28,9 +28,28 @@
     return best;
   }
 
+  // where the fighting really is: the soldiers and vehicles shooting near a hot spot, not the base it's about
+  function combatCentre(x, y, reach = 650) {
+    let n = 0, sx = 0, sy = 0;
+    for (const u of G.units) {
+      if (!u.alive || u.inPod || !(u.target || u.muzzle > 0 || u.flash > 0)) continue;
+      if (Math.abs(u.x - x) > reach || Math.abs(u.y - y) > reach) continue;
+      const w = u.kind === 'inf' ? 1 : 2; n += w; sx += u.x * w; sy += u.y * w;
+    }
+    return n >= 2 ? { x: sx / n, y: sy / n, n } : null;
+  }
+  // the top bar and bottom panels cover different heights, so the clear middle of the screen sits a little above centre
+  const LIFT = 34;
+  let tour = -1, tourT = 0;
   cam.update = function (dt) {
     if (cam.manualT > 0) { cam.manualT -= dt; if (cam.manualT <= 0 && cam.mode === 'manual') cam.mode = 'auto'; }
-    if (G.state !== 'war' || cam.mode === 'overview') {
+    if (G.state === 'briefing' && cam.mode === 'auto' && G.points.length) {
+      // briefing flyover: drift from base to base above the lower-third panel
+      tourT -= dt;
+      if (tourT <= 0 || tour < 0) { tour = (tour + 1) % (G.points.length + G.side.length); tourT = 6; }
+      const p = tour < G.points.length ? G.points[tour] : G.side[tour - G.points.length].hq;
+      cam.tx = W.SX(p.x) + (tourT - 3) * 30; cam.ty = W.SY(p.y) + 150 / 0.95; cam.tz = 0.95; cam.label = ''; cam.battle = false; cam.cell = -1;
+    } else if (G.state !== 'war' || cam.mode === 'overview') {
       cam.tx = W.PW / 2; cam.ty = W.PH / 2; cam.tz = fitZ; cam.label = ''; cam.battle = false; cam.cell = -1;
     } else if (cam.mode === 'auto') {
       cam.dwell += dt; cam.evalT -= dt;
@@ -39,7 +58,7 @@
         const f = G.focus && G.focus.until > G.t ? G.focus : null;
         if (f) {
           const near = nearestFacility(f.x, f.y), place = near ? near.name : 'OPEN GROUND';
-          cam.tx = W.SX(f.x); cam.ty = W.SY(f.y) - 40; cam.tz = 1.15; cam.dwell = 0;
+          cam.tx = W.SX(f.x); cam.ty = W.SY(f.y) - 30 + LIFT / 1.4; cam.tz = 1.4; cam.dwell = 0;
           // events read "ORBITAL STRIKE · NEAR KESSLER ARRAY"; captures and fights just name the place
           if (f.label && f.label !== place) { cam.label = `${f.label} · NEAR ${place}`; cam.battle = false; }
           else { cam.label = place; cam.battle = true; }
@@ -50,10 +69,10 @@
           const cur = cam.cell >= 0 ? around(cam.cell).sum : 0;
           if (best >= 0 && (cam.cell < 0 || (best !== cam.cell && ((cam.dwell > 6 && bs > cur * 1.35) || cur < 1.5)))) { cam.cell = best; cam.dwell = 0; }
           if (cam.cell >= 0 && bs > 1) {
-            const a = around(cam.cell);
-            cam.tx = W.SX(a.x); cam.ty = W.SY(a.y) - 30;
-            cam.tz = Math.max(0.72, Math.min(1.3, 1.35 - a.sd / 900));
-            const p = nearestFacility(a.x, a.y);
+            const a = around(cam.cell), c = combatCentre(a.x, a.y), fx0 = c ? a.x * 0.3 + c.x * 0.7 : a.x, fy0 = c ? a.y * 0.3 + c.y * 0.7 : a.y;
+            cam.tz = Math.max(0.9, Math.min(1.6, 1.65 - a.sd / 800));
+            cam.tx = W.SX(fx0); cam.ty = W.SY(fy0) - 20 + LIFT / cam.tz;
+            const p = nearestFacility(fx0, fy0);
             cam.battle = a.sum > 6;
             cam.label = p ? p.name : 'OPEN GROUND';
           } else { cam.tx = W.PW / 2; cam.ty = W.PH / 2; cam.tz = Math.max(fitZ, 0.55); cam.label = ''; cam.battle = false; }
@@ -76,7 +95,7 @@
     const manual = () => { cam.mode = 'manual'; cam.manualT = 25; };
     if (k === 'ArrowLeft') { manual(); cam.tx -= step; } else if (k === 'ArrowRight') { manual(); cam.tx += step; }
     else if (k === 'ArrowUp') { manual(); cam.ty -= step; } else if (k === 'ArrowDown') { manual(); cam.ty += step; }
-    else if (k === '+' || k === '=') { manual(); cam.tz = Math.min(1.6, cam.tz * 1.2); } else if (k === '-') { manual(); cam.tz = Math.max(fitZ, cam.tz / 1.2); }
+    else if (k === '+' || k === '=') { manual(); cam.tz = Math.min(2, cam.tz * 1.2); } else if (k === '-') { manual(); cam.tz = Math.max(fitZ, cam.tz / 1.2); }
     else if (k === 'o' || k === 'O') cam.mode = cam.mode === 'overview' ? 'auto' : 'overview';
     else if (k === 'c' || k === 'C') { cam.mode = 'auto'; cam.manualT = 0; }
   });

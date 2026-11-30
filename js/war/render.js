@@ -88,7 +88,12 @@
   function drawUnit(g, u) {
     const x = SX(u.x), y = SY(u.y);
     if (!u.alive || u.inPod) return;
-    if (u.owner && u.kind === 'inf') { g.strokeStyle = A.rgba(F[u.f].color, 0.75); g.lineWidth = 1.5; A.ell(g, x, y, 15 * US, 6 * US); g.stroke(); }
+    // team colour on the ground under every soldier, so a crowd reads amber vs. cyan at stream resolution
+    if (u.kind === 'inf') {
+      A.glow(g, x, y, 26 * US, F[u.f].color, 0.5, TILT);
+      g.fillStyle = A.rgba(F[u.f].color, 0.22); A.ell(g, x, y, 13 * US, 5.5 * US); g.fill();
+      g.strokeStyle = A.rgba(F[u.f].color, u.owner ? 0.95 : 0.5); g.lineWidth = u.owner ? 2 : 1.2; A.ell(g, x, y, 15 * US, 6 * US); g.stroke();
+    }
     if (u.kind === 'walker') {
       g.strokeStyle = A.rgba(F[u.f].color, 0.8); g.lineWidth = 2; A.ell(g, x, y, 110, 40); g.stroke();
       const key = 'walker_' + F[u.f].key, shooting = u.muzzle > 0.05;
@@ -257,41 +262,41 @@
   const pipCol = { grenade: '#ff9a3a', stim: '#ff4a4a', shield: '#5fe8ff' };
   const onScreen = (x, y, m = 40) => x > -m && x < VW + m && y > -m && y < VH + m;
   function drawLabels(g) {
-    const z = cam.z, close = z > 0.72;
+    const z = cam.z, close = z > 0.72, placed = [];
     // facility names, capture state
     for (const p of G.points) {
       const [x, y] = scr(p.x, p.y, 120);
       if (!onScreen(x, y, 100)) continue;
       const col = p.owner >= 0 ? F[p.owner].color : '#a9b6c0';
       const name = z > 0.5 ? `${p.letter} · ${p.name}` : p.letter;
-      const sz = z > 0.5 ? 14 : 13, w = A.textW(g, name, sz, { font: FT, weight: 800, spacing: 1 }) + 20;
-      g.fillStyle = 'rgba(6,10,14,0.8)'; g.fillRect(x - w / 2, y - 12, w, 22);
-      g.fillStyle = col; g.fillRect(x - w / 2, y - 12, 3, 22);
+      const sz = z > 0.5 ? 18 : 16, w = A.textW(g, name, sz, { font: FT, weight: 800, spacing: 1 }) + 24;
+      g.fillStyle = 'rgba(6,10,14,0.82)'; g.fillRect(x - w / 2, y - 15, w, 29); placed.push({ x0: x - w / 2, x1: x + w / 2, y0: y - 15, y1: y + 40 });
+      g.fillStyle = col; g.fillRect(x - w / 2, y - 15, 4, 29);
       A.text(g, name, x, y, sz, '#eef6ff', { font: FT, weight: 800, spacing: 1 });
-      if (p.capF >= 0 && p.prog > 0 && p.prog < 1) { g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - w / 2, y + 10, w, 4); g.fillStyle = F[p.capF].color; g.fillRect(x - w / 2, y + 10, w * p.prog, 4); }
-      if (p.locked) A.text(g, 'LINK REQUIRED', x, y + 22, 11, '#ff9a7a', { font: FT, weight: 700, spacing: 1 });
-      else if (p.contested && z > 0.5) A.text(g, 'CONTESTED', x, y + 22, 11, Math.sin(G.t * 10) > 0 ? '#ffffff' : '#ffd27a', { font: FT, weight: 700, spacing: 2 });
+      if (p.capF >= 0 && p.prog > 0 && p.prog < 1) { g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - w / 2, y + 14, w, 5); g.fillStyle = F[p.capF].color; g.fillRect(x - w / 2, y + 14, w * p.prog, 5); }
+      if (p.locked) A.text(g, 'LINK REQUIRED', x, y + 30, 14, '#ff9a7a', { weight: 800, spacing: 1, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
+      else if (p.contested && z > 0.5) A.text(g, 'CONTESTED', x, y + 30, 14, Math.sin(G.t * 10) > 0 ? '#ffffff' : '#ffd27a', { weight: 800, spacing: 2, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
     }
     for (const s of G.side) {
       const [x, y] = scr(s.hq.x, s.hq.y, 210);
       if (!onScreen(x, y, 120)) continue;
-      A.text(g, F[s.f].short + ' WARPGATE', x, y - 12, 13, F[s.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
+      A.text(g, F[s.f].short + ' WARPGATE', x, y - 14, 17, F[s.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
       hpBar(g, x, y, 150, s.hq.hp / s.hq.max, 20, 5);
     }
     if (!close) return;
-    const radios = [];
+    const radios = [], names = [];
     for (const u of G.units) {
       if (!u.alive || u.inPod) continue;
       const h = u.kind === 'walker' ? 245 : u.kind === 'tank' ? 150 : u.kind === 'air' ? u.z + 110 : 46 * US;
       const [x, top] = scr(u.x, u.y, h);
       if (!onScreen(x, top)) continue;
       if (u.owner) {
-        const name = u.kind === 'walker' ? '⬢ ' + u.name : u.name;
-        const w = A.textW(g, name, 13, { weight: 700 });
-        A.text(g, name, x, top - 8, 13, '#f4f8ff', { weight: 700, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
-        if (u.owner.vet && u.kind === 'inf') A.chevrons(g, x - w / 2 - 8, top - 6, u.owner.vet, '#ffd23a');
-        hpBar(g, x, top, u.kind === 'walker' ? 70 : 30, u.hp / u.maxHp, u.kind === 'walker' ? 10 : 4, u.kind === 'walker' ? 5 : 3);
-        if (u.kind === 'inf') { let px = x - 14; for (const k of ['grenade', 'stim', 'shield']) for (let i = 0; i < u.owner.charges[k]; i++) { g.fillStyle = pipCol[k]; g.fillRect(px, top + 6, 3, 3); px += 4; } }
+        hpBar(g, x, top, u.kind === 'walker' ? 70 : 34, u.hp / u.maxHp, u.kind === 'walker' ? 10 : 4, u.kind === 'walker' ? 5 : 4);
+        if (u.kind === 'inf') { let px = x - 16; for (const k of ['grenade', 'stim', 'shield']) for (let i = 0; i < u.owner.charges[k]; i++) { g.fillStyle = pipCol[k]; g.fillRect(px, top + 7, 4, 4); px += 5; } }
+        // name priority: just typed a command > talking or acting > veteran / walker pilot > everyone else
+        const beacon = u.beaconAt != null && G.t - u.beaconAt >= 0 && G.t - u.beaconAt < 3.2;
+        const act = u.owner.activeT != null && G.t - u.owner.activeT >= 0 && G.t - u.owner.activeT < 10;
+        names.push({ u, x, top, beacon, pri: beacon ? 3 : u.radio || u.ack || act ? 2 : u.owner.vet || u.kind === 'walker' ? 1 : 0 });
         if (u.radio) radios.push(u);
       } else if (VEH[u.kind]) hpBar(g, x, top + 4, 50, u.hp / u.maxHp, 8, 3);
       else if (u.hp < u.maxHp) hpBar(g, x, top + 4, 20, u.hp / u.maxHp, 0, 2);
@@ -304,19 +309,50 @@
         g.restore();
       }
     }
-    radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 9).forEach(u => {
-      const [x, y0] = scr(u.x, u.y, 46 * US); const y = y0 - 34;
-      const txt = u.radio.text, w = Math.min(320, A.textW(g, txt, 14, { weight: 600 }) + 22), a = Math.min(1, u.radio.t * 2, (4.5 - u.radio.t) * 6);
+    // names: place the most important first and drop any that would overlap one already placed,
+    // so a melee shows a few readable names instead of a pile of unreadable ones
+    const hits = (r) => placed.some(p => r.x0 < p.x1 && r.x1 > p.x0 && r.y0 < p.y1 && r.y1 > p.y0);
+    names.sort((a, b) => b.pri - a.pri || a.top - b.top);
+    for (const n of names) {
+      const u = n.u, size = n.beacon ? 22 : 16, label = u.kind === 'walker' ? '⬢ ' + u.name : u.name;
+      const w = A.textW(g, label, size, { weight: 800 });
+      let y = n.top - (n.beacon ? 16 : 11);
+      const r = { x0: n.x - w / 2 - 12, x1: n.x + w / 2 + 6, y0: y - size * 0.6 - 3, y1: y + size * 0.6 + 3 };
+      // a beacon name never gets dropped: if another one is in the way, stack it above
+      for (let tries = 0; n.pri >= 3 && tries < 6 && hits(r); tries++) { y -= size + 10; r.y0 -= size + 10; r.y1 -= size + 10; }
+      if (n.pri < 3 && hits(r)) continue;
+      placed.push(r);
+      if (n.beacon) {
+        // "that's me": a light pillar, an expanding ring and a big name for the player who just typed
+        const k = (G.t - u.beaconAt) / 3.2, a = Math.min(1, (1 - k) * 4), [gx, gy] = scr(u.x, u.y);
+        g.save(); g.globalAlpha = a; g.globalCompositeOperation = 'lighter';
+        const pg = g.createLinearGradient(0, gy - 220, 0, gy); pg.addColorStop(0, A.rgba(F[u.f].color, 0)); pg.addColorStop(1, A.rgba(F[u.f].color, 0.55));
+        g.fillStyle = pg; g.fillRect(gx - 9 * cam.z, gy - 220, 18 * cam.z, 220);
+        for (let i = 0; i < 2; i++) { const rk = (k * 2.5 + i * 0.5) % 1; g.strokeStyle = A.rgba(F[u.f].light, (1 - rk) * 0.9); g.lineWidth = 3; A.ell(g, gx, gy, (20 + rk * 60) * cam.z, (20 + rk * 60) * cam.z * TILT); g.stroke(); }
+        g.restore();
+        g.save(); g.globalAlpha = a;
+        g.fillStyle = 'rgba(6,10,14,0.85)'; g.fillRect(r.x0 - 4, r.y0 - 3, r.x1 - r.x0 + 10, r.y1 - r.y0 + 6);
+        g.fillStyle = F[u.f].color; g.fillRect(r.x0 - 4, r.y0 - 3, 4, r.y1 - r.y0 + 6);
+        g.restore();
+      }
+      A.text(g, label, n.x, y, size, n.beacon ? F[u.f].light : '#f4f8ff', { weight: 800, stroke: 'rgba(0,0,0,0.9)', strokeW: 4 });
+      if (u.owner.vet && u.kind === 'inf') A.chevrons(g, n.x - w / 2 - 9, y + 2, u.owner.vet, '#ffd23a');
+    }
+    radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 6).forEach(u => {
+      const [x, y0] = scr(u.x, u.y, 46 * US); const y = y0 - 40;
+      const txt = u.radio.text, w = Math.min(420, A.textW(g, txt, 17, { weight: 600 }) + 24), a = Math.min(1, u.radio.t * 2, (4.5 - u.radio.t) * 6);
+      const bx = Math.max(8, Math.min(VW - w - 8, x - w / 2)), r = { x0: bx, x1: bx + w, y0: y - 28, y1: y };
+      if (hits(r)) return;
+      placed.push(r);
       g.save(); g.globalAlpha = a;
-      const bx = Math.max(8, Math.min(VW - w - 8, x - w / 2));
-      g.fillStyle = 'rgba(6,10,14,0.86)'; A.rr(g, bx, y - 24, w, 24, 3); g.fill();
-      g.strokeStyle = A.rgba(F[u.f].color, 0.6); g.lineWidth = 1; g.stroke();
-      g.fillStyle = F[u.f].color; g.fillRect(bx, y - 24, 3, 24);
-      g.beginPath(); g.moveTo(x - 5, y); g.lineTo(x, y + 7); g.lineTo(x + 5, y); g.fill();
-      A.text(g, txt, bx + 11, y - 12, 14, '#e8f2ff', { align: 'left', weight: 600 });
+      g.fillStyle = 'rgba(6,10,14,0.88)'; A.rr(g, bx, y - 28, w, 28, 4); g.fill();
+      g.strokeStyle = A.rgba(F[u.f].color, 0.7); g.lineWidth = 1.5; g.stroke();
+      g.fillStyle = F[u.f].color; g.fillRect(bx, y - 28, 4, 28);
+      g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x, y + 8); g.lineTo(x + 6, y); g.fill();
+      A.text(g, txt, bx + 13, y - 14, 17, '#e8f2ff', { align: 'left', weight: 600 });
       g.restore();
     });
-    for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + s.rad * TILT * cam.z + 18, 15, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
+    for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + s.rad * TILT * cam.z + 22, 20, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
   }
 
   // ---------------- HUD ----------------
@@ -327,12 +363,13 @@
     A.emblem(g, x + 50, y + 48, 58, f, { glow: true });
     A.text(g, fc.short, x + 92, y + 28, 22, fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
     const enlisted = G.units.filter(u => u.f === f && u.owner && u.kind === 'inf').length;
-    A.text(g, `${enlisted} ENLISTED · ${territory(f)}/${G.points.length} BASES · ${s.kills} KILLS`, x + 93, y + 52, 15, '#9fb0bf', { align: 'left', weight: 600, spacing: 1 });
+    A.text(g, `${enlisted} ENLISTED · ${territory(f)}/${G.points.length} BASES · ${s.kills} KILLS`, x + 93, y + 52, 17, '#b4c3d0', { align: 'left', weight: 700, spacing: 1 });
     const ord = s.focus >= 0 ? `${s.order === 'hold' ? 'HOLD' : 'TAKE'} ${G.points[s.focus].letter} · ${G.points[s.focus].name}` : s.order === 'hold' ? 'HOLD THE LINE' : 'PUSH THE LATTICE';
     const fresh = G.t - s.orderT < 2.5;
-    if (fresh) { const ow = A.textW(g, '▸ ' + ord, 15, { weight: 700, spacing: 1 }); g.fillStyle = A.rgba(fc.color, 0.25 + 0.2 * Math.sin(G.t * 14)); g.fillRect(x + 88, y + 64, ow + 12, 21); }
-    A.text(g, '▸ ' + ord, x + 93, y + 74, 15, fresh ? '#ffffff' : fc.light, { align: 'left', weight: 700, spacing: 1 });
-    A.text(g, String(s.score), x + w - 18, y + 36, 40, '#ffffff', { align: 'right', font: FT, weight: 800, glow: fc.color, blur: 14 });
+    if (fresh) { const ow = A.textW(g, '▸ ' + ord, 17, { weight: 700, spacing: 1 }); g.fillStyle = A.rgba(fc.color, 0.25 + 0.2 * Math.sin(G.t * 14)); g.fillRect(x + 88, y + 64, ow + 12, 21); }
+    A.text(g, '▸ ' + ord, x + 93, y + 76, 17, fresh ? '#ffffff' : fc.light, { align: 'left', weight: 700, spacing: 1 });
+    A.text(g, String(s.score), x + w - 18, y + 34, 40, '#ffffff', { align: 'right', font: FT, weight: 800, glow: fc.color, blur: 14 });
+    A.text(g, `OF ${cfg.scoreLimit} PTS`, x + w - 18, y + 68, 14, '#8fa3b2', { align: 'right', weight: 700, spacing: 1 });
     const bx = x + 14, bw = w - 28, by = y + h - 9, k = Math.min(1, s.score / cfg.scoreLimit);
     g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(bx, by, bw, 4);
     g.fillStyle = fc.color; g.fillRect(bx, by, bw * k, 4); A.glow(g, bx + bw * k, by + 2, 14, fc.color, 0.8);
@@ -357,12 +394,12 @@
   function locationBanner(g) {
     if (G.state !== 'war' || !cam.label || cam.mode === 'overview') return;
     const txt = (cam.battle ? 'BATTLE FOR ' : '') + cam.label;
-    const w = A.textW(g, txt, 16, { font: FT, weight: 800, spacing: 3 }) + 70, x = VW / 2 - w / 2, y = 124;
-    g.fillStyle = 'rgba(6,10,14,0.75)'; g.fillRect(x, y, w, 30);
-    g.strokeStyle = 'rgba(255,80,80,0.6)'; g.strokeRect(x + 0.5, y + 0.5, w - 1, 29);
-    g.fillStyle = Math.sin(G.t * 5) > 0 ? '#ff4040' : '#701818'; A.ell(g, x + 20, y + 15, 5, 5); g.fill();
-    A.text(g, txt, x + 36, y + 16, 16, '#ffe0d0', { align: 'left', font: FT, weight: 800, spacing: 3 });
-    if (cam.mode === 'manual') A.text(g, 'MANUAL CAMERA', VW / 2, y + 44, 11, '#8fb4cc', { font: FT, spacing: 3 });
+    const w = A.textW(g, txt, 19, { font: FT, weight: 800, spacing: 3 }) + 74, x = VW / 2 - w / 2, y = 124;
+    g.fillStyle = 'rgba(6,10,14,0.78)'; g.fillRect(x, y, w, 34);
+    g.strokeStyle = 'rgba(255,80,80,0.6)'; g.strokeRect(x + 0.5, y + 0.5, w - 1, 33);
+    g.fillStyle = Math.sin(G.t * 5) > 0 ? '#ff4040' : '#701818'; A.ell(g, x + 21, y + 17, 6, 6); g.fill();
+    A.text(g, txt, x + 38, y + 18, 19, '#ffe0d0', { align: 'left', font: FT, weight: 800, spacing: 3 });
+    if (cam.mode === 'manual') A.text(g, 'MANUAL CAMERA', VW / 2, y + 50, 13, '#8fb4cc', { font: FT, spacing: 3 });
   }
   function hudTop(g) {
     timerPanel(g);
@@ -373,39 +410,39 @@
 
   function killFeed(g) {
     let y = 132, shown = 0;
-    for (let i = G.feed.length - 1; i >= 0 && shown < 6; i--) {
+    for (let i = G.feed.length - 1; i >= 0 && shown < 5; i--) {
       const e = G.feed[i], age = G.t - e.t; if (age > 8) continue;
       const a = Math.min(1, (8 - age) * 1.5, age * 6);
-      const kw = A.textW(g, e.k, 15), vw = A.textW(g, e.v, 15), w = kw + vw + 64, x = VW - 20 - w;
+      const kw = A.textW(g, e.k, 17), vw = A.textW(g, e.v, 17), w = kw + vw + 70, x = VW - 20 - w;
       g.save(); g.globalAlpha = a;
-      g.fillStyle = 'rgba(6,10,14,0.78)'; g.fillRect(x, y, w, 26);
-      g.fillStyle = e.kf >= 0 ? F[e.kf].color : '#888'; g.fillRect(x, y, 3, 26);
-      A.text(g, e.k, x + 12, y + 13, 15, e.kf >= 0 ? F[e.kf].light : '#ccc', { align: 'left', weight: 700 });
-      A.icon(g, { orbital: 'orbital', grenade: 'grenade', pod: 'pod', heavy: 'heavy', sniper: 'sniper', walker: 'walker', turret: 'hold', tank: 'walker', air: 'capital' }[e.w] || 'trooper', x + kw + 32, y + 13, 16, '#c9d4dc');
-      A.text(g, e.v, x + kw + 52, y + 13, 15, F[e.vf].light, { align: 'left', weight: 700, alpha: 0.85 });
+      g.fillStyle = 'rgba(6,10,14,0.8)'; g.fillRect(x, y, w, 30);
+      g.fillStyle = e.kf >= 0 ? F[e.kf].color : '#888'; g.fillRect(x, y, 4, 30);
+      A.text(g, e.k, x + 12, y + 15, 17, e.kf >= 0 ? F[e.kf].light : '#ccc', { align: 'left', weight: 700 });
+      A.icon(g, { orbital: 'orbital', grenade: 'grenade', pod: 'pod', heavy: 'heavy', sniper: 'sniper', walker: 'walker', turret: 'hold', tank: 'walker', air: 'capital' }[e.w] || 'trooper', x + kw + 35, y + 15, 18, '#c9d4dc');
+      A.text(g, e.v, x + kw + 56, y + 15, 17, F[e.vf].light, { align: 'left', weight: 700, alpha: 0.85 });
       g.restore();
-      y += 30; shown++;
+      y += 34; shown++;
     }
   }
   function commsLog(g) {
     let y = 140;
-    const list = G.comms.filter(c => G.t - c.t < 18).slice(-6);
+    const list = G.comms.filter(c => G.t - c.t < 18).slice(-5);
     if (!list.length) return;
-    A.text(g, '◢ COMMS', 24, y - 14, 12, '#6f8696', { align: 'left', font: FT, spacing: 3 });
+    A.text(g, '◢ COMMS', 24, y - 14, 14, '#8199aa', { align: 'left', font: FT, spacing: 3 });
     for (const c of list) {
       const a = Math.min(1, (18 - (G.t - c.t)) / 2), col = c.f >= 0 ? F[c.f].color : '#8a96a0';
       g.save(); g.globalAlpha = a;
-      const head = `${c.f >= 0 ? F[c.f].tag : 'CIV'} ${c.name}:`, hw = A.textW(g, head, 15);
-      g.fillStyle = 'rgba(6,10,14,0.6)'; g.fillRect(16, y - 2, Math.min(560, hw + A.textW(g, c.text, 15, { weight: 500 }) + 26), 24);
-      A.text(g, head, 24, y + 10, 15, col, { align: 'left', weight: 700 });
-      A.text(g, c.text, 30 + hw, y + 10, 15, '#d7e2ea', { align: 'left', weight: 500 });
-      g.restore(); y += 27;
+      const head = `${c.f >= 0 ? F[c.f].tag : 'CIV'} ${c.name}:`, hw = A.textW(g, head, 17);
+      g.fillStyle = 'rgba(6,10,14,0.7)'; g.fillRect(16, y - 3, Math.min(600, hw + A.textW(g, c.text, 17, { weight: 600 }) + 28), 28);
+      A.text(g, head, 24, y + 11, 17, col, { align: 'left', weight: 700 });
+      A.text(g, c.text, 31 + hw, y + 11, 17, '#e2ebf2', { align: 'left', weight: 600 });
+      g.restore(); y += 31;
     }
   }
 
   function minimap(g) {
     const iw = mini.width, ih = mini.height, w = iw + 24, h = ih + 52, x = 16, y = VH - h - 16;
-    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12, title: 'CONTINENT', titleSize: 12 });
+    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12, title: 'CONTINENT', titleSize: 14 });
     const ix = x + 12, iy = y + 38;
     g.drawImage(mini, ix, iy);
     const P = (wx, wy) => [ix + wx / W.WW * iw, iy + wy / W.WH * ih];
@@ -421,9 +458,9 @@
     g.restore();
     for (const p of G.points) {
       const [a, b] = P(p.x, p.y), col = p.owner >= 0 ? F[p.owner].color : '#9aa7b1';
-      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(a - 7, b - 7, 14, 14);
-      g.strokeStyle = p.contested && Math.sin(G.t * 12) > 0 ? '#fff' : col; g.strokeRect(a - 7, b - 7, 14, 14);
-      A.text(g, p.letter, a, b + 1, 10, col, { font: FT, weight: 800 });
+      g.fillStyle = 'rgba(0,0,0,0.75)'; g.fillRect(a - 9, b - 9, 18, 18);
+      g.strokeStyle = p.contested && Math.sin(G.t * 12) > 0 ? '#fff' : col; g.lineWidth = 2; g.strokeRect(a - 9, b - 9, 18, 18);
+      A.text(g, p.letter, a, b + 1, 13, col, { font: FT, weight: 800 });
     }
     for (const s of G.side) { const [a, b] = P(s.hq.x, s.hq.y); g.fillStyle = F[s.f].color; g.fillRect(a - 9, b - 7, 18, 14); g.strokeStyle = '#000'; g.strokeRect(a - 9, b - 7, 18, 14); }
     for (const u of G.units) {
@@ -438,33 +475,52 @@
     g.strokeRect(Math.max(ix, c0), Math.max(iy, r0), Math.min(ix + iw, c1) - Math.max(ix, c0), Math.min(iy + ih, r1) - Math.max(iy, r0));
   }
 
-  const CARD = [
-    ['join', '!join', 'ENLIST'], ['push', '!push', 'ATTACK'], ['hold', '!hold', 'DEFEND'], ['focus', '!a – !' + (W.LETTERS[Math.max(0, G.points.length - 1)] || 'o').toLowerCase(), 'FOCUS BASE'], ['grenade', '!grenade', 'LOAD'],
-    ['stim', '!stim', 'LOAD'], ['shield', '!shield', 'LOAD'], ['heavy', '!heavy', 'CLASS'], ['medic', '!medic', 'CLASS'], ['sniper', '!sniper', 'CLASS'],
-    ['pod', 'tierPod', 'DROP POD'], ['orbital', 'tierOrbital', 'ORBITAL'], ['walker', 'tierWalker', 'WALKER'], ['capital', 'tierCapital', 'CAPITAL'], ['sub', 'sub', 'VETERAN'],
-  ];
+  // command card: four core commands big enough to read on a phone, a rotating line for the extras, then the paid tiers
+  const lastLetter = () => (W.LETTERS[Math.max(0, G.points.length - 1)] || 'o').toLowerCase();
+  const CORE = [['join', '!join', 'ENLIST'], ['push', '!push', 'ATTACK'], ['hold', '!hold', 'DEFEND'], ['focus', null, 'GO TO BASE']];
+  const EXTRA = [['CLASS', ['!heavy', '!medic', '!sniper'], 'heavy'], ['LOADOUT', ['!grenade', '!stim', '!shield'], 'grenade']];
+  const PAID = [['pod', 'tierPod', 'DROP POD'], ['orbital', 'tierOrbital', 'ORBITAL'], ['walker', 'tierWalker', 'WALKER'], ['capital', 'tierCapital', 'CAPITAL'], ['sub', 'sub', 'VETERAN']];
   const money = v => cfg.currency + v;
   function commandCard(g) {
-    const w = 476, h = 238, x = VW - w - 16, y = VH - h - 16;
-    A.panel(g, x, y, w, h, { accent: '#ffd27a', title: 'COMMAND CARD · TYPE IN CHAT', titleSize: 13 });
-    const bw = 86, bh = 60, gx = x + 14, gy = y + 38;
-    CARD.forEach(([ic, cmd, lbl], i) => {
-      const bx = gx + (i % 5) * (bw + 4), by = gy + Math.floor(i / 5) * (bh + 4), paid = i >= 10;
-      g.fillStyle = paid ? 'rgba(60,42,10,0.75)' : 'rgba(14,22,30,0.85)'; g.fillRect(bx, by, bw, bh);
-      g.strokeStyle = paid ? '#a8822e' : '#3c5262'; g.lineWidth = 1.5; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-      g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(bx + 2, by + 2, bw - 4, 14);
-      A.icon(g, ic, bx + 20, by + 22, 22, paid ? '#ffd27a' : '#9fe0ff');
-      const top = paid ? (cmd === 'sub' ? 'SUB' : money(cfg[cmd])) : cmd;
-      A.text(g, top, bx + bw - 6, by + 15, paid ? 15 : 12, paid ? '#ffe7a8' : '#d8ecf8', { align: 'right', font: paid ? FT : FU, weight: 800 });
-      A.text(g, lbl, bx + bw / 2, by + bh - 11, 12, paid ? '#e8c47a' : '#88a4b6', { weight: 700, spacing: 1 });
+    const w = 476, h = 250, x = VW - w - 16, y = VH - h - 16;
+    A.panel(g, x, y, w, h, { accent: '#ffd27a', title: 'TYPE IN CHAT', titleSize: 15 });
+    const gx = x + 14, inner = w - 28;
+    // row 1: core commands
+    let by = y + 40, bw = (inner - 3 * 5) / 4, bh = 66;
+    CORE.forEach(([ic, cmd, lbl], i) => {
+      const bx = gx + i * (bw + 5);
+      g.fillStyle = 'rgba(14,22,30,0.88)'; g.fillRect(bx, by, bw, bh);
+      g.strokeStyle = '#4a6578'; g.lineWidth = 1.5; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      A.icon(g, ic, bx + 18, by + 22, 22, '#9fe0ff');
+      const c = cmd || `!a–!${lastLetter()}`, size = Math.min(21, 21 * (bw - 42) / Math.max(1, A.textW(g, c, 21, { weight: 800 })));
+      A.text(g, c, bx + 36, by + 23, size, '#ffffff', { align: 'left', weight: 800 });
+      A.text(g, lbl, bx + bw / 2, by + bh - 14, 13, '#a9c2d4', { weight: 700, spacing: 1 });
+    });
+    // row 2: class / loadout, alternating every few seconds
+    by += bh + 6;
+    const ex = EXTRA[Math.floor(performance.now() / 5000) % EXTRA.length], eh = 40;
+    g.fillStyle = 'rgba(14,22,30,0.88)'; g.fillRect(gx, by, inner, eh);
+    g.strokeStyle = '#4a6578'; g.strokeRect(gx + 0.5, by + 0.5, inner - 1, eh - 1);
+    A.icon(g, ex[2], gx + 20, by + eh / 2, 20, '#9fe0ff');
+    A.text(g, ex[0], gx + 38, by + eh / 2 + 1, 14, '#a9c2d4', { align: 'left', weight: 800, spacing: 2 });
+    A.text(g, ex[1].join('   '), gx + inner - 14, by + eh / 2 + 1, 20, '#ffffff', { align: 'right', weight: 800 });
+    // row 3: paid support
+    by += eh + 6; bw = (inner - 4 * 4) / 5; bh = h - (by - y) - 12;
+    PAID.forEach(([ic, key, lbl], i) => {
+      const bx = gx + i * (bw + 4);
+      g.fillStyle = 'rgba(60,42,10,0.8)'; g.fillRect(bx, by, bw, bh);
+      g.strokeStyle = '#a8822e'; g.lineWidth = 1.5; g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      A.icon(g, ic, bx + 17, by + 19, 19, '#ffd27a');
+      A.text(g, key === 'sub' ? 'SUB' : money(cfg[key]), bx + bw - 7, by + 19, 19, '#ffe7a8', { align: 'right', font: FT, weight: 800 });
+      A.text(g, lbl, bx + bw / 2, by + bh - 13, 13, '#f0cf8a', { weight: 800, spacing: 0.5 });
     });
   }
 
   function callouts(g) {
-    let y = 280;
+    let y = 222;
     for (const c of G.callouts) {
       const inK = Math.min(1, c.t / 0.35), out = Math.min(1, (c.dur - c.t) / 0.4);
-      const size = c.big ? 72 : 40, str = decode(c.text, inK, c.t);
+      const size = c.big ? 64 : 36, str = decode(c.text, inK, c.t);
       g.save(); g.globalAlpha = out;
       const lw = (Math.min(1400, A.textW(g, c.text, size, { font: FT, weight: 800, spacing: 6 })) / 2 + 40) * Math.min(1, c.t * 4);
       const grd = g.createLinearGradient(VW / 2 - lw - 200, 0, VW / 2 + lw + 200, 0);
@@ -498,30 +554,38 @@
   }
 
   // ---------------- briefing / debrief screens ----------------
+  // briefing: a lower third, so the camera can fly over the continent above it while recruits join
   function briefing(g) {
-    g.fillStyle = 'rgba(4,8,12,0.35)'; g.fillRect(0, 0, VW, VH);
-    const w = 1180, h = 470, x = VW / 2 - w / 2, y = 300;
-    A.panel(g, x, y, w, h, { accent: '#9fd8ff', bottomAccent: true, alpha: 0.93 });
-    A.text(g, `WAR ${G.warNo} · OPERATIONAL BRIEFING`, VW / 2, y + 38, 28, '#eaf6ff', { font: FT, weight: 800, spacing: 5, glow: '#4ab8ff', blur: 12 });
+    const x = 476, w = VW - 16 - 476, h = 308, y = VH - 16 - h - (G.nf === 3 ? 108 : 0), cx = x + w / 2;
+    const fitT = (s, size, max, o) => Math.min(size, size * max / Math.max(1, A.textW(g, s, size, o)));
+    A.panel(g, x, y, w, h, { accent: '#9fd8ff', bottomAccent: true, top: 'rgba(30,38,48,0.985)', bottom: 'rgba(10,13,18,0.985)' });
+    A.text(g, `WAR ${G.warNo} · OPERATIONAL BRIEFING`, x + 28, y + 30, 24, '#eaf6ff', { align: 'left', font: FT, weight: 800, spacing: 4, glow: '#4ab8ff', blur: 12 });
     const humansN = [...G.roster.values()].filter(r => r.unit).length, waiting = humansN < cfg.minPlayers;
-    A.text(g, waiting ? 'AWAITING RECRUITS — TYPE !join IN CHAT' : `DEPLOYMENT IN ${mm(G.timer)}  ·  ${G.points.length} FACILITIES ON THIS CONTINENT`, VW / 2, y + 74, 20, waiting ? '#ffd27a' : '#ff8a6a', { font: FT, weight: 700, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
-    const cw = (w - 60) / G.nf;
+    A.text(g, waiting ? 'AWAITING RECRUITS — TYPE !join IN CHAT' : `DEPLOYMENT IN ${mm(G.timer)}`, x + w - 28, y + 30, 22, waiting ? '#ffd27a' : '#ff8a6a', { align: 'right', font: FT, weight: 800, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
+    const cw = (w - 40) / G.nf, top = y + 56, ch = 124;
     for (let f = 0; f < G.nf; f++) {
-      const cx = x + 30 + f * cw, fc = F[f];
-      g.fillStyle = A.rgba(fc.color, 0.06); g.fillRect(cx + 6, y + 98, cw - 12, 230);
-      g.strokeStyle = A.rgba(fc.color, 0.4); g.lineWidth = 1; g.strokeRect(cx + 6.5, y + 98.5, cw - 13, 229);
-      A.emblem(g, cx + cw / 2, y + 146, 70, f, { glow: true });
-      A.text(g, fc.name, cx + cw / 2, y + 200, 20, fc.color, { font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
+      const bx = x + 20 + f * cw, fc = F[f];
+      g.fillStyle = A.rgba(fc.color, 0.08); g.fillRect(bx + 6, top, cw - 12, ch);
+      g.strokeStyle = A.rgba(fc.color, 0.5); g.lineWidth = 1.5; g.strokeRect(bx + 6.5, top + 0.5, cw - 13, ch - 1);
+      A.emblem(g, bx + 70, top + ch / 2, 66, f, { glow: true });
+      const tx = bx + 136, tw = cw - 160;
+      A.text(g, fc.name, tx, top + 26, fitT(fc.name, 22, tw * 0.6, { font: FT, weight: 800, spacing: 2 }), fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
       const list = [...G.roster.values()].filter(r => r.unit && r.f === f).sort((a, b) => b.lastSeen - a.lastSeen);
-      A.text(g, `${list.length} ENLISTED · ${territory(f)} BASES HELD`, cx + cw / 2, y + 230, 16, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
-      const names = list.slice(0, 6).map(r => r.name).join(' · ') + (list.length > 6 ? ` +${list.length - 6}` : '');
-      A.text(g, names || '—', cx + cw / 2, y + 258, 15, fc.light, { weight: 600 });
-      A.text(g, `!join ${fc.key}`, cx + cw / 2, y + 302, 22, '#ffffff', { font: FT, weight: 800, stroke: 'rgba(0,0,0,0.6)', strokeW: 4 });
+      A.text(g, `${list.length} ENLISTED · ${territory(f)} BASES`, tx, top + 56, 18, '#eaf6ff', { align: 'left', weight: 800, spacing: 1 });
+      const names = list.slice(0, 5).map(r => r.name).join(' · ') + (list.length > 5 ? ` +${list.length - 5}` : '');
+      A.text(g, names || 'no recruits yet', tx, top + 88, fitT(names || '-', 17, tw, { weight: 600 }), fc.light, { align: 'left', weight: 600 });
+      const jc = `!join ${fc.key}`;
+      g.fillStyle = 'rgba(0,0,0,0.45)'; const jw = A.textW(g, jc, 24, { weight: 800 }) + 28; g.fillRect(bx + cw - 18 - jw, top + 10, jw, 36);
+      g.strokeStyle = fc.color; g.strokeRect(bx + cw - 18 - jw + 0.5, top + 10.5, jw - 1, 35);
+      A.text(g, jc, bx + cw - 18 - jw / 2, top + 29, 24, '#ffffff', { weight: 800 });
     }
-    const ly = y + 360;
-    A.text(g, 'CAPTURE BASES LINKED TO YOUR TERRITORY  ·  VOTE  !push  !hold  ·  FOCUS A BASE BY ITS LETTER  !a !b !c …  ·  LOAD  !grenade  !stim  !shield  ·  CLASS  !heavy  !medic  !sniper', VW / 2, ly, 16, '#c9d6e0', { weight: 700, spacing: 1 });
-    A.text(g, `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD   ·   ${money(cfg.tierOrbital)} ORBITAL STRIKE   ·   ${money(cfg.tierWalker)} ASSAULT WALKER   ·   ${money(cfg.tierCapital)} CAPITAL BARRAGE   ·   bits & subs count too`, VW / 2, ly + 32, 16, '#ffd27a', { weight: 700, spacing: 1 });
-    A.text(g, `Hold ${Math.round(cfg.territoryWin * 100)}% of the continent, reach ${cfg.scoreLimit} points, or destroy an enemy warpgate to win.`, VW / 2, ly + 66, 16, '#7f93a2', { weight: 600 });
+    const ly = top + ch + 26, lw = w - 56;
+    const l1 = `CAPTURE BASES NEXT TO YOUR TERRITORY  ·  !push  !hold  ·  !a – !${lastLetter()} PICKS A BASE  ·  !heavy  !medic  !sniper  ·  !grenade  !stim  !shield`;
+    A.text(g, l1, cx, ly, fitT(l1, 19, lw, { weight: 700 }), '#dbe6ee', { weight: 700 });
+    const l2 = `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD  ·  ${money(cfg.tierOrbital)} ORBITAL STRIKE  ·  ${money(cfg.tierWalker)} WALKER  ·  ${money(cfg.tierCapital)} CAPITAL BARRAGE  ·  bits & subs count too`;
+    A.text(g, l2, cx, ly + 32, fitT(l2, 19, lw, { weight: 700 }), '#ffd27a', { weight: 700 });
+    const l3 = `Win: hold ${Math.round(cfg.territoryWin * 100)}% of the continent, reach ${cfg.scoreLimit} points, or destroy the enemy warpgate.`;
+    A.text(g, l3, cx, ly + 62, 17, '#98abb9', { weight: 600 });
   }
   function debrief(g) {
     const r = G.result; if (!r) return;
@@ -560,7 +624,7 @@
     if (nowMs - bootT > 20000 && !bad) return;
     const bot = s.bot === 'live' ? `live as ${cfg.bot_name}` : cfg.bot_token ? s.bot : 'not set up';
     const txt = `chat: ${cfg.channel ? s.twitch : 'no channel'}  ·  tips: ${cfg.se_token ? s.se : 'off'}  ·  bot: ${bot}`;
-    A.text(g, txt, VW / 2, VH - (G.nf === 3 ? 118 : 14), 15, bad ? '#ff7070' : '#7f93a2', { weight: 600, stroke: 'rgba(0,0,0,0.7)', strokeW: 3 });
+    A.text(g, txt, VW / 2, G.state === 'briefing' ? 140 : VH - (G.nf === 3 ? 118 : 14), 15, bad ? '#ff7070' : '#7f93a2', { weight: 600, stroke: 'rgba(0,0,0,0.7)', strokeW: 3 });
   }
 
   // ---------------- frame ----------------
@@ -588,7 +652,7 @@
     if (G.state === 'debrief') debrief(g);
     hudTop(g);
     if (G.state === 'war') { killFeed(g); commsLog(g); }
-    minimap(g); commandCard(g);
+    minimap(g); if (G.state !== 'briefing') commandCard(g);
     if (G.state !== 'debrief') callouts(g);
     banners(g);
     status(g);

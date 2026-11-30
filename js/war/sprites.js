@@ -75,7 +75,9 @@ window.BB = window.BB || {};
     const L = layout(type, entry.layout);
     const img = new Image();
     const sh = sheets[key] = { key, L, img, ok: false, baked: !!entry.baked };
-    img.onload = () => { sh.ok = img.naturalWidth >= L.W && img.naturalHeight >= L.H; if (!sh.ok) console.warn('sprite sheet has the wrong size', key, img.naturalWidth, img.naturalHeight, 'expected', L.W, L.H); };
+    img.onload = () => { sh.ok = img.naturalWidth >= L.W && img.naturalHeight >= L.H;
+      // the crystals were the loudest colour on screen; mute them so units and fights draw the eye
+      if (sh.ok && key === 'env_crystal') { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.filter = 'saturate(40%) brightness(78%)'; x.drawImage(img, 0, 0); sh.img = c; } if (!sh.ok) console.warn('sprite sheet has the wrong size', key, img.naturalWidth, img.naturalHeight, 'expected', L.W, L.H); };
     img.onerror = () => console.warn('sprite sheet missing', key);
     img.src = 'sprites/' + entry.file + (entry.v ? '?v=' + entry.v : '');
   }

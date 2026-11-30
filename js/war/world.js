@@ -204,7 +204,7 @@
       const cracks = [];
       for (let k = 0; k < 2 + rad / 30; k++) { const cx = SX(x) + (r() - 0.5) * rad, cy = SY(y) - h + (r() - 0.5) * rad * TILT * 0.8; cracks.push([cx, cy, cx + (r() - 0.5) * 24, cy + (r() - 0.5) * 10, cx + (r() - 0.5) * 40, cy + (r() - 0.5) * 14]); }
       const crystals = [];
-      if (r() < 0.3) { const m = 2 + (r() * 4 | 0); for (let k = 0; k < m; k++) crystals.push([SX(x) + (r() - 0.5) * rad * 0.9, SY(y) - h + (r() - 0.3) * rad * TILT * 0.6, 0.5 + r() * 0.8, (r() - 0.5) * 0.7]); }
+      if (r() < 0.14) { const m = 2 + (r() * 4 | 0); for (let k = 0; k < m; k++) crystals.push([SX(x) + (r() - 0.5) * rad * 0.9, SY(y) - h + (r() - 0.3) * rad * TILT * 0.6, 0.5 + r() * 0.8, (r() - 0.5) * 0.7]); }
       const variant = rad >= 95 ? (r() < 0.5 ? 'mesa' : 'mesa2') : crystals.length ? 'crystal' : rad >= 58 ? ['boulder', 'boulder2', 'spire'][(r() * 3) | 0] : (r() < 0.6 ? 'small' : 'boulder2');
       const s = Math.max(0.6, Math.min(1.7, rad / ROCK_R[variant]));
       return { x, y, r: rad, h, top, cracks, crystals, variant, s, flip: r() < 0.5, col: ['#4a443d', '#463f39', '#4e4740', '#3f3b37', '#433a35'][i % 5] };
