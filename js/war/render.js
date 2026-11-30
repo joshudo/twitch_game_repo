@@ -359,7 +359,7 @@
   const territory = f => G.points.filter(p => p.owner === f).length;
   function factionPanel(g, f, x, y, w) {
     const s = G.side[f], fc = F[f], h = 98;
-    A.panel(g, x, y, w, h, { accent: fc.color });
+    A.panel(g, x, y, w, h, { accent: fc.color, skin: f, t: G.t });
     A.emblem(g, x + 50, y + 48, 58, f, { glow: true });
     A.text(g, fc.short, x + 92, y + 28, 22, fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
     const enlisted = G.units.filter(u => u.f === f && u.owner && u.kind === 'inf').length;
@@ -536,12 +536,13 @@
     }
   }
   function banners(g) {
-    let y = G.nf === 3 ? VH - 120 : VH - 24;
+    // during the briefing they stack above the lower-third panel instead of over it
+    let y = G.state === 'briefing' ? VH - 16 - 308 - (G.nf === 3 ? 108 : 0) - 12 : G.nf === 3 ? VH - 120 : VH - 24;
     for (const b of G.banners.slice(-3).reverse()) {
       const inK = Math.min(1, b.t * 5), out = Math.min(1, (b.dur - b.t) * 2), fc = F[b.f];
       const w = b.big ? 760 : 640, h = b.big ? 92 : 74, x = VW / 2 - w / 2; y -= h;
       g.save(); g.globalAlpha = out; g.translate(0, (1 - inK) * 40);
-      A.panel(g, x, y, w, h, { accent: '#ffd27a', bottomAccent: true, top: 'rgba(44,34,14,0.94)', bottom: 'rgba(16,12,6,0.94)' });
+      A.panel(g, x, y, w, h, { accent: '#ffd27a', bottomAccent: true, skin: b.f, t: G.t });
       A.emblem(g, x + 46, y + h / 2, 52, b.f, { glow: true });
       const fit = (s, size, o) => Math.min(size, size * (w - 110) / Math.max(1, A.textW(g, s, size, o)));
       const head = `${b.name.toUpperCase()}  ·  ${b.src.toUpperCase()}`;
@@ -565,11 +566,11 @@
     const cw = (w - 40) / G.nf, top = y + 56, ch = 124;
     for (let f = 0; f < G.nf; f++) {
       const bx = x + 20 + f * cw, fc = F[f];
-      g.fillStyle = A.rgba(fc.color, 0.08); g.fillRect(bx + 6, top, cw - 12, ch);
-      g.strokeStyle = A.rgba(fc.color, 0.5); g.lineWidth = 1.5; g.strokeRect(bx + 6.5, top + 0.5, cw - 13, ch - 1);
+      A.panel(g, bx + 6, top, cw - 12, ch, { skin: f, t: G.t });
       A.emblem(g, bx + 70, top + ch / 2, 66, f, { glow: true });
       const tx = bx + 136, tw = cw - 160;
-      A.text(g, fc.name, tx, top + 26, fitT(fc.name, 22, tw * 0.6, { font: FT, weight: 800, spacing: 2 }), fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
+      const nm = G.nf >= 3 ? fc.short : fc.name;   // three cards are narrower: the short name leaves room for the join button
+      A.text(g, nm, tx, top + 26, fitT(nm, 22, tw * 0.6, { font: FT, weight: 800, spacing: 2 }), fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
       const list = [...G.roster.values()].filter(r => r.unit && r.f === f).sort((a, b) => b.lastSeen - a.lastSeen);
       A.text(g, `${list.length} ENLISTED · ${territory(f)} BASES`, tx, top + 56, 18, '#eaf6ff', { align: 'left', weight: 800, spacing: 1 });
       const names = list.slice(0, 5).map(r => r.name).join(' · ') + (list.length > 5 ? ` +${list.length - 5}` : '');
@@ -591,7 +592,7 @@
     const r = G.result; if (!r) return;
     g.fillStyle = 'rgba(4,6,10,0.55)'; g.fillRect(0, 0, VW, VH);
     const fc = F[r.winner], w = 1100, h = 600, x = VW / 2 - w / 2, y = 200;
-    A.panel(g, x, y, w, h, { accent: fc.color, bottomAccent: true, alpha: 0.96 });
+    A.panel(g, x, y, w, h, { accent: fc.color, bottomAccent: true, alpha: 0.97, skin: r.winner, t: G.t });
     A.emblem(g, VW / 2, y + 110, 150, r.winner, { glow: true });
     A.text(g, fc.name, VW / 2, y + 220, 44, fc.color, { font: FT, weight: 900, spacing: 6, glow: fc.color, blur: 22 });
     A.text(g, 'VICTORY', VW / 2, y + 268, 26, '#eaf6ff', { font: FT, weight: 800, spacing: 14 });
@@ -602,7 +603,7 @@
     const cw = 320, cx0 = VW / 2 - (cw * 3 + 40) / 2;
     cards.forEach(([title, m, line, ic], i) => {
       const cx = cx0 + i * (cw + 20), cy = y + 380;
-      A.panel(g, cx, cy, cw, 130, { accent: m ? F[m.f].color : '#56636e', cut: 10 });
+      A.panel(g, cx, cy, cw, 130, { accent: m ? F[m.f].color : '#56636e', cut: 10, skin: m ? m.f : -1, t: G.t });
       A.icon(g, ic, cx + 34, cy + 40, 28, '#ffd27a');
       A.text(g, title, cx + 62, cy + 34, 15, '#ffd27a', { align: 'left', font: FT, weight: 700, spacing: 3 });
       A.text(g, m ? m.name : '—', cx + cw / 2, cy + 74, 26, m ? F[m.f].light : '#56636e', { weight: 700 });

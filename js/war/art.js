@@ -81,6 +81,7 @@ window.BB = window.BB || {};
     poly(g, [[x + c, y], [x + w - c, y], [x + w, y + c], [x + w, y + h - c], [x + w - c, y + h], [x + c, y + h], [x, y + h - c], [x, y + c]]);
   }
   function panel(g, x, y, w, h, o = {}) {
+    if (o.skin != null && o.skin >= 0 && BB.wframes) return BB.wframes.draw(g, o.skin, x, y, w, h, o);   // faction console
     const c = o.cut != null ? o.cut : 14, acc = o.accent || '#58c8ff';
     g.save();
     g.globalAlpha *= o.alpha != null ? o.alpha : 1;

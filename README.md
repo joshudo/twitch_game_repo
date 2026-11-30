@@ -231,6 +231,7 @@ war-brand.html    VOIDFRONT brand kit (exports to brand/voidfront/)
 war-scenes.html   VOIDFRONT animated OBS scenes
 js/war/config.js  defaults (URL-overridable)
 js/war/art.js     factions, jointed troopers, tanks, gunships, walker, gates, facility buildings, rocks, emblems, logo, HUD, icons
+js/war/frames.js  faction-skinned console frames (Helios brass, Cobalt holo-glass, Ashen scrap iron), cached per size
 js/war/world.js   continent generator (facilities, lattice, plateaus, cliffs and ramps, rocks), oblique projection, pre-rendered terrain
 js/war/sim.js     war simulation: AI, vehicles, lattice capture, spawns, votes, support, heat map, war flow, stats
 js/war/camera.js  auto-director camera (follows the biggest fight) + manual controls
