@@ -245,8 +245,11 @@
       if (u.kind !== 'air' || !u.alive || !inView(SX(u.x), SY(u.y), 200)) continue;
       const fk = F[u.f].key, x = SX(u.x), y = SY(u.y), sc = 1;
       if (SP.has('gunship_' + fk) && SP.has('shadow_' + fk)) {
-        SP.draw(g, 'shadow_' + fk, 'shadow', 0, u.heading, x + u.z * 0.25 * sc, y, sc);
-        SP.draw(g, 'gunship_' + fk, 'fly', Math.floor(G.t * 4) % 2, u.heading, x, y - u.z * sc, sc, { flash: u.flash });
+        // banking: squash the sprite across its wings as it rolls into a turn (and its shadow with it)
+        const hs = Math.atan2(Math.sin(u.heading) * TILT, Math.cos(u.heading)), sq = 1 - 0.5 * Math.min(0.75, Math.abs(u.bank || 0));
+        const banked = (px, py, draw) => { g.save(); g.translate(px, py); g.rotate(hs); g.scale(1, sq); g.rotate(-hs); draw(); g.restore(); };
+        banked(x + u.z * 0.25 * sc, y, () => SP.draw(g, 'shadow_' + fk, 'shadow', 0, u.heading, 0, 0, sc));
+        banked(x, y - u.z * sc, () => SP.draw(g, 'gunship_' + fk, 'fly', Math.floor(G.t * 4) % 2, u.heading, 0, 0, sc, { flash: u.flash }));
         if (u.muzzle > 0) A.glow(g, x + Math.cos(u.heading) * 52 * sc, y - u.z * sc + Math.sin(u.heading) * 52 * sc * TILT, (26 * u.muzzle + 8) * sc, '#ffcf6a', u.muzzle);
       } else A.gunship(g, x, y, u.z, sc, u.f, { heading: u.heading, flash: u.flash, muzzle: u.muzzle, t: G.t, bank: u.bank });
     }

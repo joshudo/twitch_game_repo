@@ -584,8 +584,63 @@
     }
   }
 
+  // ---------------- flight: the gunship is a fixed-wing attack plane, so it flies like one ----------------
+  // Always moving forward at speed, turning at a limited rate and banking into the turn. Against a target it lines up,
+  // makes a rocket-and-gun pass straight over it, extends out past it, then comes round for the next run.
+  // With nothing to hit it sweeps the objective on long patrol legs that cross over it.
+  const FLY = { cruise: 240, attack: 310, turn: 0.95, extend: 560, z: 330, zRun: 245, edge: 260 };
+  function fly(u, dt) {
+    const t = u.target && u.target.alive ? u.target : null;
+    // stay on one target for a whole run (pass, extend, turn) instead of switching every time a nearer one shows up
+    if (u.lock && (!u.lock.alive || Math.hypot(u.lock.x - u.x, u.lock.y - u.y) > 1100)) u.lock = null;
+    const foe = u.lock || t || u.hqTarget, obj = foe || u.goal;
+    if (foe && !u.lock) u.lock = foe;
+    if (u.spd == null) { u.spd = FLY.cruise; u.run = 'turn'; u.bank = 0; u.turnDir = 1; u.out = FLY.extend; }
+    let wx = u.x + Math.cos(u.heading) * 300, wy = u.y + Math.sin(u.heading) * 300, speed = FLY.cruise;
+    // the same pattern for attack runs and for patrol: pass straight over the point, fly out, turn back and pass again
+    if (obj) {
+      const d = Math.hypot(obj.x - u.x, obj.y - u.y), off = Math.abs(angDiff(u.heading, Math.atan2(obj.y - u.y, obj.x - u.x)));
+      if (u.run === 'extend') {
+        if (d > u.out) { u.run = 'turn'; u.turnDir = -u.turnDir; u.lock = null; }   // far enough out: come round (the other way from last time) and pick the next target
+      } else if (u.run === 'attack' || u.run === 'pass') {
+        wx = obj.x; wy = obj.y; speed = foe ? FLY.attack : FLY.cruise;
+        if (off > Math.PI / 2 || d < 60) { u.run = 'extend'; u.out = foe ? FLY.extend : R(480, 760); }   // passed over it
+      } else {
+        wx = obj.x; wy = obj.y; speed = FLY.cruise * 0.92;   // turning in, a little slower
+        if (off < 0.45) { u.run = d < 140 ? 'extend' : foe ? 'attack' : 'pass'; u.out = foe ? FLY.extend : R(480, 760); }
+      }
+      if (u.run === 'pass' && foe) u.run = 'attack';
+      if (u.run === 'attack' && !foe) u.run = 'pass';
+    }
+    if (u.x < FLY.edge || u.x > W.WW - FLY.edge || u.y < FLY.edge || u.y > W.WH - FLY.edge) u.edgeT = 2.5;
+    u.edgeT = (u.edgeT || 0) - dt;
+    const nearEdge = u.edgeT > 0;   // keeps heading inland for a moment after leaving the edge, so it doesn't snake along it
+    // never fly off the continent: near an edge, turn back toward the middle
+    if (nearEdge) { wx = W.WW / 2; wy = W.WH / 2; if (u.run === 'extend') u.run = 'turn'; }
+    let da = angDiff(u.heading, Math.atan2(wy - u.y, wx - u.x));
+    // coming round with the point behind: turn hard in this turn's direction (alternating, so the passes cross like a bow-tie)
+    if (u.run === 'turn' && Math.abs(da) > 2.0 && !nearEdge) da = u.turnDir * Math.PI;
+    // the point is inside the turning circle and off to the side: it can't be reached by turning, so fly out straight and try again
+    if (obj && u.run === 'turn' && !nearEdge && Math.abs(da) > 0.9 && Math.hypot(obj.x - u.x, obj.y - u.y) < 2.1 * u.spd / FLY.turn) { u.run = 'extend'; u.out = Math.hypot(obj.x - u.x, obj.y - u.y) + 320; da = 0; }
+    u.heading += clamp(da, -FLY.turn * dt, FLY.turn * dt);
+    u.bank += (clamp(da * 1.6, -0.75, 0.75) - u.bank) * Math.min(1, dt * 3);
+    u.spd += clamp(speed - u.spd, -90 * dt, 90 * dt);
+    u.vx = Math.cos(u.heading) * u.spd; u.vy = Math.sin(u.heading) * u.spd;
+    u.x += u.vx * dt; u.y += u.vy * dt;
+    u.x = clamp(u.x, 30, W.WW - 30); u.y = clamp(u.y, 30, W.WH - 30);
+    u.z += ((u.run === 'attack' ? FLY.zRun : FLY.z) - u.z) * Math.min(1, dt * 0.9);   // dives into the run, climbs out after
+    u.moving = true; u.dist += u.spd * dt;
+    u.waim = u.heading; u.aim = Math.atan2(Math.sin(u.heading) * W.TILT, Math.cos(u.heading));
+    // exhaust from the two wingtip engines
+    if (Math.random() < 0.45) for (const s of [-1, 1]) {
+      const px = -Math.sin(u.heading) * 200 * s, py = Math.cos(u.heading) * 200 * s;
+      fx.part('puff', u.x + px - Math.cos(u.heading) * 70, u.y + py - Math.sin(u.heading) * 70, u.z, { vz: 4, life: 0.7, size: 7, shade: 0, grow: 2.2, alpha: u.run === 'attack' ? 0.3 : 0.18 });
+    }
+  }
+
   function steer(u, dt) {
     const c = CLS[u.cls], air = u.kind === 'air';
+    if (air) { fly(u, dt); return; }
     let spd = c.speed * (u.stimT > 0 ? 1.4 : 1), dx = 0, dy = 0, move = true;
     const t = u.target && u.target.alive ? u.target : null;
     if (G.state !== 'war') move = false;
@@ -720,7 +775,10 @@
       else if (u.cd <= 0) { u.aimT = c.aim; u.cd = c.cd; }
     } else if (c.rocket) {
       const tAir = t && t.kind === 'air';
-      if (u.cd <= 0 && (!tAir || u.kind !== 'tank')) { u.cd = c.cd; launch(u, tx, ty, 'rocket', c.dmg, c.splash, tAir); }
+      // the gunship's rockets and chin gun point forward: it only fires on a run, ripple-firing rockets while lined up
+      const off = u.kind === 'air' ? Math.abs(angDiff(u.heading, Math.atan2(ty - u.y, tx - u.x))) : 0;
+      if (u.kind === 'air' && off > 1.1) return;
+      if (u.cd <= 0 && (!tAir || u.kind !== 'tank') && off < 0.4) { u.cd = u.kind === 'air' ? 0.5 : c.cd; launch(u, tx, ty, 'rocket', c.dmg, c.splash, tAir); }
       if (c.mg && t && dist(u, t) < c.mg.range) { u.mgcd -= dt; if (u.mgcd <= 0) { u.mgcd = c.mg.cd; shoot(u, tx, ty, t, c.mg.dmg, 0.6, u.kind === 'tank' ? 'tank' : u.kind); sfx.shot(u.f, 'mg', u.x, u.y); } }
     } else {
       if (u.cd <= 0 && u.burst <= 0) { u.burst = c.burst; u.burstT = 0; u.cd = c.cd; }
