@@ -22,7 +22,7 @@ window.BB = window.BB || {};
     keepRoster: 15,       // minutes a viewer stays enlisted for the next war without typing !join again
     cmdCooldown: 0.5,
     volume: 0.5,
-    voice: 1,             // 1 = spoken announcer (uses the computer's text-to-speech voices)
+    voice: 1,             // 1 = spoken announcer (recorded VOIDFRONT Command voice; text-to-speech only for lines without a recording)
     comms: 1,             // 1 = viewers' chat shows up as radio chatter over their trooper
     demo: 0,              // 1 = fake chatters for testing
     currency: '$',

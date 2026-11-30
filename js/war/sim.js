@@ -257,10 +257,12 @@
   G.modCommand = modCommand;
 
   // ---------------- announcements ----------------
+  const baseVoice = p => 'base_' + p.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   G.announce = function (text, sub, col, o = {}) {
     G.callouts.push({ text, sub: sub || '', col: col || '#e8f6ff', t: 0, dur: o.dur || 2.6, big: !!o.big });
     if (G.callouts.length > 2) G.callouts.shift();
-    if (o.speak) sfx.say(o.speak === true ? text : o.speak);
+    // o.voice: recorded announcer clips to stitch; o.speak: text for the fallback text-to-speech voice
+    if (o.speak || o.voice) sfx.say(o.speak === true ? text : o.speak || text.toLowerCase(), o.voice, o.big);
   };
 
   // ---------------- combat ----------------
@@ -286,7 +288,7 @@
       fx.groundFire(t.x, t.y, t.kind === 'walker' ? 55 : 45, 14);
       for (let k = 0; k < 4; k++) setTimeout(() => { fx.pop(t.x + R(-40, 40), t.y + R(-30, 30), 0.6); sfx.boom(0.4, t.x, t.y); }, 300 + k * 350 + Math.random() * 200); // ammo cooking off
       sfx.boom(2, t.x, t.y);
-      if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color);
+      if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color, { voice: ['walker_down'] });
       if (fx.ground) W.scorch(fx.ground, t.x, t.y, 60, 0.8);
       G.focusOn(t.x, t.y, 2, 3);
     } else {
@@ -299,7 +301,7 @@
       src.owner.war.kills++; stat(src.owner).kills++;
       if (src.kind !== undefined) {
         src.streak = (src.streak || 0) + 1;
-        if ([3, 5, 8, 12, 20].includes(src.streak)) { G.announce(`${src.streak} KILL STREAK`, src.owner.name, F[src.f].color, { dur: 2 }); G.focusOn(src.x, src.y, 1, 4); }
+        if ([3, 5, 8, 12, 20].includes(src.streak)) { G.announce(`${src.streak} KILL STREAK`, src.owner.name, F[src.f].color, { dur: 2, voice: ['streak' + src.streak] }); G.focusOn(src.x, src.y, 1, 4); }
       }
     }
     if (t.owner) { t.owner.war.deaths++; stat(t.owner).deaths++; t.streak = 0; }
@@ -313,7 +315,7 @@
     if (!h.alive || G.state !== 'war') return;
     h.hp -= amt; h.flash = 1; h.threatT = 4; hot(h.x, h.y, 1);
     if (G.t - h.alarmT > 25 && h.hp < h.max * 0.97) {
-      h.alarmT = G.t; G.announce(`${F[h.f].short} WARPGATE UNDER ATTACK`, '', F[h.f].color, { speak: `${F[h.f].short} warpgate under attack` }); sfx.alarm();
+      h.alarmT = G.t; G.announce(`${F[h.f].short} WARPGATE UNDER ATTACK`, '', F[h.f].color, { speak: `${F[h.f].short} warpgate under attack`, voice: ['f_' + F[h.f].key, 'gate_attack'] }); sfx.alarm();
       G.focusOn(h.x, h.y, 3, 6, `${F[h.f].short} WARPGATE`);
       BB.events.emit('w:hq', { f: h.f, hp: h.hp / h.max });
     }
@@ -890,7 +892,7 @@
         p.capF = f; p.prog += rate;
         if (p.prog >= 1) {
           p.prog = 1; const was = p.owner; p.owner = f;
-          G.announce(`${p.name} SECURED`, F[f].name, F[f].color, { speak: `${F[f].short} has secured ${p.name.toLowerCase()}` });
+          G.announce(`${p.name} SECURED`, F[f].name, F[f].color, { speak: `${F[f].short} has secured ${p.name.toLowerCase()}`, voice: ['f_' + F[f].key, 'has_secured', baseVoice(p)] });
           sfx.capture();
           G.focusOn(p.x, p.y, 2, 4, p.name);
           const names = [];
@@ -902,7 +904,7 @@
         p.prog -= rate * 1.2;
         if (p.prog <= 0) {
           p.prog = 0;
-          if (p.owner >= 0) { G.announce(`${p.name} LOST`, F[p.owner].name, '#ff6a6a'); sfx.lost(); }
+          if (p.owner >= 0) { G.announce(`${p.name} LOST`, F[p.owner].name, '#ff6a6a', { voice: [baseVoice(p), 'has_fallen'] }); sfx.lost(); }
           p.owner = -1; p.capF = f;
         }
       }
@@ -960,7 +962,7 @@
             u.inPod = false; u.alive = true; u.deadT = 0; u.hp = u.maxHp; u.x = p.x + Math.cos(a) * (big ? 0 : 34); u.y = p.y + Math.sin(a) * (big ? 0 : 26);
             u.shieldHp = big ? 0 : 60; u.shieldT = 4; u.thinkT = 0;
           });
-          if (big) G.announce('ASSAULT WALKER DEPLOYED', p.r ? `piloted by ${p.r.name}` : '', F[p.f].color, { speak: 'Assault walker deployed' });
+          if (big) G.announce('ASSAULT WALKER DEPLOYED', p.r ? `piloted by ${p.r.name}` : '', F[p.f].color, { speak: 'Assault walker deployed', voice: ['walker_deployed'] });
         }
       } else {
         p.open = Math.min(1, p.t * 3);
@@ -979,7 +981,7 @@
       at = best ? { x: best.x, y: best.y } : (() => { const h = enemyHQs(f)[0] || G.points[0]; return { x: h.x, y: h.y }; })();
     }
     G.strikes.push({ x: at.x, y: at.y, t: 0, delay: power >= 1 ? 2.2 : 0.7, f, src, rad: 150 * Math.sqrt(power), dmg: 260 * power, big: power >= 1 });
-    if (power >= 1) { sfx.charge(at.x, at.y); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); }
+    if (power >= 1) { sfx.charge(at.x, at.y); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); sfx.say('Orbital strike inbound', ['orbital']); }
   }
   function updateStrikes(dt) {
     for (let i = G.strikes.length - 1; i >= 0; i--) {
@@ -1013,7 +1015,7 @@
     G.barrages.push({ f, src, t: 0, dur: 8, targets, fired: 0 });
     G.side[f].score += 25;
     if (c) G.focusOn(c.x, c.y, 6, 7, 'CAPITAL BARRAGE');
-    G.announce('CAPITAL SHIP IN ORBIT', `barrage authorized by ${src.name}`, F[f].color, { big: true, dur: 3.5, speak: 'Capital ship in orbit. Barrage incoming.' });
+    G.announce('CAPITAL SHIP IN ORBIT', `barrage authorized by ${src.name}`, F[f].color, { big: true, dur: 3.5, speak: 'Capital ship in orbit. Barrage incoming.', voice: ['capital'] });
     sfx.capital();
   }
   function updateBarrages(dt) {
@@ -1058,13 +1060,14 @@
       r.unit = makeUnit(r.f, r.cls, r);
     }
     rebalance(); formUp();
+    sfx.say('Recruits. Report for deployment.', ['briefing']);
     if (G.onReset) G.onReset();
     BB.events.emit('w:briefing', { war: G.warNo });
   }
   function startWar() {
     G.state = 'war'; G.timer = cfg.warTime; G.t0 = G.t;
     for (const u of G.units) { u.alive = true; u.thinkT = Math.random() * 0.4; u.goal = pickGoal(u); }
-    G.announce('ENGAGE', `WAR #${G.warNo} HAS BEGUN`, '#e8f6ff', { big: true, dur: 3, speak: 'Engage!' });
+    G.announce('ENGAGE', `WAR #${G.warNo} HAS BEGUN`, '#e8f6ff', { big: true, dur: 3, speak: 'Engage!', voice: ['engage'] });
     sfx.horn();
     const q = G.queue.splice(0); q.forEach((fn, i) => setTimeout(fn, 2500 + i * 900));
     const counts = G.side.map(s => humans(s.f));
@@ -1082,7 +1085,7 @@
       mvp: best('kills'), capper: best('caps'), backer: best('given'), players: rs.length };
     const w = F[winner];
     const why = reason === 'hq' ? `${F[fallen].short} WARPGATE DESTROYED` : reason === 'score' ? 'SCORE LIMIT REACHED' : reason === 'territory' ? 'CONTINENT LOCKED' : 'TIME EXPIRED';
-    G.announce(`${w.short} VICTORIOUS`, why, w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious` });
+    G.announce(`${w.short} VICTORIOUS`, why, w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious`, voice: ['fn_' + w.key, 'is_victorious'] });
     sfx.victory();
     BB.events.emit('w:end', G.result);
     G.warNo++;
@@ -1103,7 +1106,7 @@
     voteT -= dt; if (voteT <= 0) { voteT = 1; updateVotes(); }
     if (G.state === 'briefing') {
       const h = [...G.roster.values()].filter(r => r.unit).length;
-      if (h >= cfg.minPlayers) { G.timer -= dt; if (G.timer <= 0) startWar(); }
+      if (h >= cfg.minPlayers) { const was = G.timer; G.timer -= dt; if (was > 10 && G.timer <= 10) sfx.say('Deployment in ten seconds.', ['deploy10']); if (G.timer <= 0) startWar(); }
       else G.timer = Math.max(G.timer, Math.min(cfg.briefing, 20));
       tickUnitsIdle(dt);
     } else if (G.state === 'war') {
@@ -1119,7 +1122,7 @@
         if (lock >= 0) endWar(lock, 'territory');
         else if (top[0].score >= cfg.scoreLimit) endWar(top[0].f, 'score');
         else if (G.timer <= 0) endWar(top[0].f, 'time');
-        else if (G.timer < 30 && G.timer + dt >= 30) { G.announce('30 SECONDS REMAIN', '', '#ffd27a', { speak: 'Thirty seconds remain' }); sfx.alarm(); }
+        else if (G.timer < 30 && G.timer + dt >= 30) { G.announce('30 SECONDS REMAIN', '', '#ffd27a', { speak: 'Thirty seconds remain', voice: ['thirty'] }); sfx.alarm(); }
       }
     } else {
       G.timer -= dt;

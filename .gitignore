@@ -7,3 +7,5 @@ sprites/*__placeholder.png
 
 # Blender renders (import them through sprite-lab.html)
 renders/
+
+voice-demo.mp3

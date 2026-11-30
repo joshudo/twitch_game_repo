@@ -6,6 +6,7 @@
   const cfg = BB.cfg;
   let ctx = null, master = null, verbIn = null, bank = {}, ready = false, droneGain = null, loops = {};
   const last = {}, voices = {};
+  const vbuf = {}; let vLoaded = false, vBusy = 0;   // recorded announcer state (declared before init() runs)
   const R = (a, b) => a + Math.random() * (b - a);
 
   // ---------------- offline recipe kit ----------------
@@ -121,6 +122,7 @@
       verbIn.connect(verb); verb.connect(vOut); vOut.connect(master);
       drone();
       buildBank();
+      loadVoice();
     } catch (e) { ctx = null; }
   }
   init();
@@ -215,7 +217,42 @@
     }
   }
 
-  // announcer voice (text-to-speech), framed by a radio squelch
+  // ---------------- VOIDFRONT Command: the recorded announcer ----------------
+  // Clips come from js/war/voicebank.js (tools/voice/make_voice.ps1). A line is a list of clip keys stitched
+  // back to back, e.g. ['f_helios', 'has_secured', 'base_breaker_yard']; the battle ducks while it speaks.
+  const TAIL = 0.5;   // each clip ends in ~0.5 s of echo and padding the next one may overlap
+
+  function loadVoice() {
+    if (vLoaded || !ctx || !BB.voiceBank) return; vLoaded = true;
+    for (const [k, b64] of Object.entries(BB.voiceBank)) {
+      try {
+        const bin = atob(b64), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+        const p = ctx.decodeAudioData(a.buffer, b => { vbuf[k] = b; }, () => {});
+        if (p && p.catch) p.catch(() => {});
+      } catch (e) {}
+    }
+  }
+  function speakClips(keys, urgent) {
+    if (!ctx || !keys.every(k => vbuf[k])) return false;
+    const now = ctx.currentTime;
+    if (vBusy - now > (urgent ? 4 : 1.5)) return true;      // already a backlog: drop this line rather than lag behind the action
+    let t = Math.max(now + 0.12, vBusy + 0.15);
+    const out = ctx.createGain(); out.gain.value = Math.min(1.4, cfg.volume * 1.7); out.connect(ctx.destination);
+    play('radio', { gain: 0.35, wet: 0, delay: Math.max(0, t - now - 0.12) });
+    const start = t;
+    keys.forEach((k, i) => {
+      const s = ctx.createBufferSource(); s.buffer = vbuf[k]; s.connect(out); s.start(t);
+      t += vbuf[k].duration - (i < keys.length - 1 ? TAIL : 0);
+    });
+    vBusy = t - TAIL * 0.6;
+    // duck the battle under the voice
+    master.gain.setTargetAtTime(cfg.volume * 0.4, start - 0.05, 0.06);
+    master.gain.setTargetAtTime(cfg.volume, vBusy, 0.35);
+    play('click', { gain: 0.3, wet: 0, delay: Math.max(0, vBusy - now) });
+    return true;
+  }
+
+  // fallback when a line has no recording: the computer's text-to-speech voice, framed by a radio squelch
   let voice = null;
   function pickVoice() {
     const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
@@ -257,8 +294,10 @@
     victory() { play('victory', { gain: 0.8, wet: 0.35, limit: 1 }); },
     coin() { play('coin', { gain: 0.6, wet: 0.2 }); },
     bigCoin() { play('bigCoin', { gain: 0.7, wet: 0.3 }); },
-    say(text) {
-      if (!cfg.voice || !window.speechSynthesis) return;
+    say(text, keys, urgent) {
+      if (!cfg.voice) return;
+      if (keys && speakClips(keys, urgent)) return;
+      if (!text || !window.speechSynthesis) return;
       try {
         if (speechSynthesis.pending || speechSynthesis.speaking) { if (!gate('sayq', 2500)) return; speechSynthesis.cancel(); }
         play('radio', { gain: 0.4, wet: 0.05 });
@@ -268,6 +307,6 @@
         speechSynthesis.speak(u);
       } catch (e) {}
     },
-    _bank: () => bank, _ready: () => ready, _place: place,
+    _bank: () => bank, _ready: () => ready, _place: place, _voice: () => vbuf,
   };
 })();
