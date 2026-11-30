@@ -58,7 +58,7 @@
   // ---------------- continent ----------------
   function buildContinent(seed) {
     const C = G.cont = W.continent(NF, seed);
-    G.nodes = C.nodes; G.points = C.facilities; G.rocks = C.rocks;
+    G.nodes = C.nodes; G.points = C.facilities; G.rocks = C.rocks; G.cliff = C.cliff;
     G.points.forEach((p, i) => Object.assign(p, { i, owner: -1, capF: -1, prog: 0, contested: false, locked: false, counts: [] }));
     C.gates.forEach((gt, f) => { gt.owner = f; Object.assign(G.side[f].hq, { x: gt.x, y: gt.y }); });
     // starting territory: the facilities linked to each warpgate
@@ -338,7 +338,7 @@
 
   function shoot(u, tx, ty, target, dmg, acc, weapon, w = 2) {
     const c = CLS[u.cls], d = Math.hypot(tx - u.x, ty - u.y);
-    const p = acc * (1 - 0.35 * d / c.range) * (target && target.moving ? 0.88 : 1) * (target && VEH[target.kind] ? 1.4 : 1);
+    const p = acc * (1 - 0.35 * d / c.range) * (target && target.moving ? 0.88 : 1) * (target && VEH[target.kind] ? 1.4 : 1) * highEdge(u, target);
     const hit = Math.random() < p;
     const ex = hit ? tx : tx + R(-26, 26), ey = hit ? ty : ty + R(-26, 26), ez = target ? bodyZ(target) : 30;
     fx.tracer(u.x + Math.cos(u.waim || 0) * 14, u.y + Math.sin(u.waim || 0) * 14, gunZ(u), ex, ey, ez, WEAPON_COL[u.f], w, weapon === 'sniper' ? 0.22 : 0.09);
@@ -384,9 +384,40 @@
   // Armour can't squeeze past things like infantry can, so it plans a real route on a coarse grid
   // (obstacles inflated by half a hull) and drives it, cutting corners wherever the line is clear.
   const NAV = 40;
-  let navW = 0, navH = 0, navBlock = null, navMain = null;
+  let navW = 0, navH = 0, navBlock = null, navMain = null, infBlock = null, infMain = null;
+  const cliffAt = (x, y) => W.cliffAt(G.cliff, x, y), highAt = (x, y) => W.highAt(G.cliff, x, y);
+  // is the straight walk from a to b free of cliffs? (low ground ↔ high ground only through a ramp)
+  function cliffLine(ax, ay, bx, by) {
+    if (!G.cliff) return true;
+    const L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L / 14);
+    for (let k = 1; k <= n; k++) { const t = k / n; if (cliffAt(ax + (bx - ax) * t, ay + (by - ay) * t)) return false; }
+    return true;
+  }
+  function mainOf(block) {
+    const comp = new Int32Array(navW * navH).fill(-1); let best = -1, bestN = 0, id = 0;
+    for (let i = 0; i < comp.length; i++) {
+      if (block[i] || comp[i] >= 0) continue;
+      let n = 0; const q = [i]; comp[i] = id;
+      while (q.length) { const k = q.pop(); n++; const c = k % navW, r = (k / navW) | 0;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue; const m = rr * navW + cc; if (block[m] || comp[m] >= 0) continue; comp[m] = id; q.push(m); } }
+      if (n > bestN) { bestN = n; best = id; } id++;
+    }
+    const out = new Uint8Array(navW * navH); for (let i = 0; i < comp.length; i++) out[i] = comp[i] === best ? 1 : 0;
+    return out;
+  }
   function buildNav() {
-    navW = Math.ceil(W.WW / NAV); navH = Math.ceil(W.WH / NAV); navBlock = new Uint8Array(navW * navH);
+    navW = Math.ceil(W.WW / NAV); navH = Math.ceil(W.WH / NAV); navBlock = new Uint8Array(navW * navH); infBlock = new Uint8Array(navW * navH);
+    const C = G.cliff;
+    if (C) for (let r = 0; r < C.ch; r++) for (let c = 0; c < C.cw; c++) {
+      if (!C.block[r * C.cw + c]) continue;
+      const x = (c + 0.5) * C.CC, y = (r + 0.5) * C.CC;
+      infBlock[Math.floor(y / NAV) * navW + Math.floor(x / NAV)] = 1;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+        const nc = Math.floor(x / NAV) + dc, nr = Math.floor(y / NAV) + dr;
+        if (nc < 0 || nr < 0 || nc >= navW || nr >= navH) continue;
+        if (Math.hypot((nc + 0.5) * NAV - x, (nr + 0.5) * NAV - y) < 52) navBlock[nr * navW + nc] = 1;
+      }
+    }
     const pad = 46;
     for (const o of G.obstacles) {
       if (o.low) continue;
@@ -407,18 +438,21 @@
       if (n > bestN) { bestN = n; best = id; } id++;
     }
     navMain = new Uint8Array(navW * navH); for (let i = 0; i < comp.length; i++) navMain[i] = comp[i] === best ? 1 : 0;
+    for (let c = 0; c < navW; c++) { infBlock[c] = 1; infBlock[(navH - 1) * navW + c] = 1; }
+    for (let r = 0; r < navH; r++) { infBlock[r * navW] = 1; infBlock[r * navW + navW - 1] = 1; }
+    infMain = mainOf(infBlock);
   }
   const cellOf = (x, y) => clamp(Math.floor(y / NAV), 0, navH - 1) * navW + clamp(Math.floor(x / NAV), 0, navW - 1);
   const cellPt = i => ({ x: (i % navW + 0.5) * NAV, y: (Math.floor(i / navW) + 0.5) * NAV });
-  function nearestFree(i) {
-    if (navMain[i]) return i;
+  function nearestFree(i, main = navMain) {
+    if (main[i]) return i;
     const seen = new Set([i]), q = [i];
     while (q.length) {
       const n = q.shift(), c = n % navW, r = (n / navW) | 0;
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue;
         const m = rr * navW + cc; if (seen.has(m)) continue;
-        if (navMain[m]) return m;
+        if (main[m]) return m;
         seen.add(m); q.push(m);
       }
       if (seen.size > 3000) break;
@@ -439,11 +473,12 @@
   // binary-heap A* with 8 neighbours and no corner cutting
   const gScore = new Float32Array(1), came = new Int32Array(1);
   let gS = gScore, cm = came, stamp = new Uint32Array(1), curStamp = 0;
-  function findPath(sx, sy, tx, ty) {
+  function findPath(sx, sy, tx, ty, inf = false) {
+    const block = inf ? infBlock : navBlock, main = inf ? infMain : navMain;
     const N = navW * navH;
     if (gS.length !== N) { gS = new Float32Array(N); cm = new Int32Array(N); stamp = new Uint32Array(N); }
     curStamp++;
-    const start = nearestFree(cellOf(sx, sy)), goal = nearestFree(cellOf(tx, ty));
+    const start = nearestFree(cellOf(sx, sy), main), goal = nearestFree(cellOf(tx, ty), main);
     const gc = goal % navW, gr = (goal / navW) | 0;
     const h = i => { const dc = Math.abs(i % navW - gc), dr = Math.abs(((i / navW) | 0) - gr); return (Math.max(dc, dr) + 0.414 * Math.min(dc, dr)) * NAV; };
     const heap = [], push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p2 = (k - 1) >> 1; if (heap[p2][0] <= heap[k][0]) break; [heap[p2], heap[k]] = [heap[k], heap[p2]]; k = p2; } };
@@ -458,8 +493,8 @@
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
         if (!dr && !dc) continue;
         const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= navW || rr >= navH) continue;
-        const j = rr * navW + cc; if (navBlock[j]) continue;
-        if (dr && dc && (navBlock[r * navW + cc] || navBlock[rr * navW + c])) continue;
+        const j = rr * navW + cc; if (block[j]) continue;
+        if (dr && dc && (block[r * navW + cc] || block[rr * navW + c])) continue;
         const ng = gS[i] + (dr && dc ? 1.414 : 1) * NAV;
         if (stamp[j] === curStamp && ng >= gS[j]) continue;
         stamp[j] = curStamp; gS[j] = ng; cm[j] = i; push(ng + h(j), j);
@@ -487,7 +522,27 @@
     u.pathI = k;
     return u.path[Math.min(k, u.path.length - 1)];
   }
-  G._nav = () => ({ navW, navH, navBlock, findPath });
+  function infTarget(u, goal) {
+    if (cliffLine(u.x, u.y, goal.x, goal.y)) { u.ipath = null; return goal; }
+    const end = u.ipath && u.ipath[u.ipath.length - 1];
+    if (!u.ipath || !end || Math.hypot(end.x - goal.x, end.y - goal.y) > 140 || G.t - u.ipathT > 5) {
+      if (!u.ipath && G.t - (u.ipathFailT || -9) < 1.5) return goal;
+      u.ipath = findPath(u.x, u.y, goal.x, goal.y, true); u.ipathT = G.t; u.ipathI = 0;
+      if (!u.ipath) { u.ipathFailT = G.t; return goal; }
+    }
+    const P = u.ipath;
+    while (u.ipathI < P.length - 1 && Math.hypot(P[u.ipathI].x - u.x, P[u.ipathI].y - u.y) < NAV * 0.9) u.ipathI++;
+    let k = u.ipathI;
+    for (let j = Math.min(P.length - 1, u.ipathI + 8); j > u.ipathI; j--) if (cliffLine(u.x, u.y, P[j].x, P[j].y)) { k = j; break; }
+    u.ipathI = k;
+    return P[k];
+  }
+  // any ground unit heading somewhere: route around cliffs when the straight line would hit one
+  const route = (u, x, y) => VEH[u.kind] ? (cliffLine(u.x, u.y, x, y) ? { x, y } : vehicleTarget(u, { x, y })) : infTarget(u, { x, y });
+  // high ground: shooting down is easier and reaches further, shooting up is harder
+  const highEdge = (u, t) => !t || u.kind === 'air' || t.kind === 'air' ? 1 : u.high && !t.high ? 1.18 : !u.high && t.high ? 0.72 : 1;
+  const rangeOf = (u, t) => CLS[u.cls].range * (u.high && t && !t.high && t.kind !== 'air' ? 1.12 : 1);
+  G._nav = () => ({ navW, navH, navBlock, infBlock, findPath, cliffLine });
   function think(u) {
     const c = CLS[u.cls];
     let best = null, bd = c.sight;
@@ -533,20 +588,20 @@
       dx = ox - u.x; dy = oy - u.y;
     } else if (u.healTarget && u.healTarget.alive) {
       const d = dist(u, u.healTarget);
-      if (d > 110) { dx = u.healTarget.x - u.x; dy = u.healTarget.y - u.y; } else move = false;
+      if (d > 110) { const w = route(u, u.healTarget.x, u.healTarget.y); dx = w.x - u.x; dy = w.y - u.y; } else move = false;
     } else if (t) {
       const d = dist(u, t);
-      if (d <= c.range * 0.9) {
+      if (d <= rangeOf(u, t) * 0.9) {
         dx = -(t.y - u.y) * u.side; dy = (t.x - u.x) * u.side; spd *= VEH[u.kind] ? 0.1 : 0.22;
         if (Math.sin(G.t * 0.7 + u.hash * 9) > 0.6) u.side *= -1;
-      } else { dx = t.x - u.x; dy = t.y - u.y; }
+      } else { const w = route(u, t.x, t.y); dx = w.x - u.x; dy = w.y - u.y; }
     } else if (u.hqTarget) {
-      if (dist(u, u.hqTarget) > c.range + HQ_R * 0.5) { dx = u.hqTarget.x - u.x; dy = u.hqTarget.y - u.y; } else move = false;
+      if (dist(u, u.hqTarget) > c.range + HQ_R * 0.5) { const w = route(u, u.hqTarget.x, u.hqTarget.y); dx = w.x - u.x; dy = w.y - u.y; } else move = false;
     } else if (u.goal) {
       const veh = VEH[u.kind];
       if (veh && Math.hypot(u.goal.x - u.x, u.goal.y - u.y) < 150) move = false;   // park near the goal instead of circling it
       else {
-        const w = veh ? vehicleTarget(u, u.goal) : u.goal;
+        const w = veh ? vehicleTarget(u, u.goal) : infTarget(u, u.goal);
         dx = w.x - u.x; dy = w.y - u.y;
         if (!veh && Math.hypot(dx, dy) < 16) move = false;
       }
@@ -593,6 +648,7 @@
     }
     const k = Math.min(1, dt * (air ? 2 : 7));
     u.vx += (vx - u.vx) * k; u.vy += (vy - u.vy) * k;
+    const px0 = u.x, py0 = u.y;
     u.x += u.vx * dt; u.y += u.vy * dt;
     if (!air) {
       for (const o of G.obstacles) {
@@ -602,6 +658,15 @@
         const d = Math.hypot(ox, oy), min = o.r * 0.9 + (VEH[u.kind] ? u.r * 0.5 : u.r);
         if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; if (VEH[u.kind]) u.touch = true; }
       }
+      if (G.cliff && !cliffAt(px0, py0)) {
+        const fr = VEH[u.kind] ? u.r * 0.45 : 0, hx = Math.cos(u.heading || 0) * fr, hy = Math.sin(u.heading || 0) * fr;
+        const bad = (x, y) => cliffAt(x, y) || (fr && cliffAt(x + hx, y + hy));
+        if (bad(u.x, u.y)) {
+          if (!bad(u.x, py0)) u.y = py0; else if (!bad(px0, u.y)) u.x = px0; else { u.x = px0; u.y = py0; }
+          if (VEH[u.kind]) u.touch = true; else if (!u.detourT) u.stuckT += dt * 2;
+        }
+      }
+      u.high = highAt(u.x, u.y);
       if (VEH[u.kind]) { u.pinT = u.touch && move ? (u.pinT || 0) + dt : 0; u.touch = false; }
     }
     u.x = clamp(u.x, 30, W.WW - 30); u.y = clamp(u.y, 30, W.WH - 30);
@@ -631,7 +696,7 @@
     u.cd -= dt * (u.stimT > 0 ? 1.8 : 1);
     const t = u.target && u.target.alive ? u.target : null;
     const tx = t ? t.x : u.hqTarget ? u.hqTarget.x : 0, ty = t ? t.y : u.hqTarget ? u.hqTarget.y : 0;
-    const inRange = (t && dist(u, t) <= c.range) || (u.hqTarget && dist(u, u.hqTarget) <= c.range + HQ_R * 0.7);
+    const inRange = (t && dist(u, t) <= rangeOf(u, t)) || (u.hqTarget && dist(u, u.hqTarget) <= c.range + HQ_R * 0.7);
     const shotAt = () => { if (t) shoot(u, tx, ty, t, c.dmg, c.acc, u.cls, u.cls === 'sniper' ? 3.5 : 2); else { shoot(u, tx + R(-50, 50), ty + R(-30, 30), null, 0, 1, u.cls); hurtHQ(u.hqTarget, c.dmg * 0.8, u); } };
     if (c.heal && u.healTarget && u.healTarget.alive && dist(u, u.healTarget) < 140) {
       u.healTarget.hp = Math.min(u.healTarget.maxHp, u.healTarget.hp + c.heal * dt); u.healing = true;

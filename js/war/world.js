@@ -10,6 +10,39 @@
   const NAMES = ['Kessler Array', 'Tarsis Ridge', 'Helix Spire', 'Obsidian Gate', 'Cinder Works', 'Vanta Station', 'Halcyon Relay', "Rook's Crossing",
     'Meridian Labs', 'Ashfall Quarry', 'Talon Outpost', 'Breaker Yard', 'Sable Point', 'Crucible', 'Ember Fields', 'Lumen Tower', 'Gravewell', 'Nadir Depot', 'Quill Station', 'Harrow Base'];
 
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // cliffs: a face CLIFF_H px tall hangs below every south-facing edge, covering a CLIFF_W-deep strip of low ground
+  const CLIFF_H = 92, CLIFF_W = CLIFF_H / TILT, CC = 20;
+  // bitmaps on a 20-unit grid: block = cliff faces, rims and ridge tops; high = walkable high ground
+  function rasterCliffs(plats) {
+    const cw = Math.ceil(WW / CC), ch = Math.ceil(WH / CC);
+    const mk = () => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d'); g.scale(1 / CC, 1 / CC); return [c, g]; };
+    const [bc, bg] = mk(), [hc, hg] = mk();
+    const poly = (g, pts) => { g.beginPath(); pts.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); };
+    bg.fillStyle = hg.fillStyle = '#fff'; bg.strokeStyle = '#fff'; bg.lineJoin = 'round';
+    for (const p of plats) {
+      const P = p.pts, n = P.length;
+      for (let k = 0; k < n; k++) {
+        const a = P[k], b = P[(k + 1) % n], ny = -(b[0] - a[0]);
+        if (ny > 0) { poly(bg, [a, b, [b[0], b[1] + CLIFF_W], [a[0], a[1] + CLIFF_W]]); bg.fill(); }
+      }
+      poly(bg, P); bg.lineWidth = 56; bg.stroke();
+      if (!p.high) { poly(bg, P); bg.fill(); } else { poly(hg, P); hg.fill(); }
+    }
+    // cut the ramps back out: a corridor along the road plus the drop below the ramp's own edge
+    bg.globalCompositeOperation = 'destination-out'; bg.fillStyle = '#000';
+    for (const p of plats) for (const rp of p.ramps) {
+      const arc = [];
+      for (let t = -rp.half; t <= rp.half + 1e-6; t += rp.half / 6) { const th = rp.a + t, d = p.Rf(th); arc.push([p.x + Math.cos(th) * d, p.y + Math.sin(th) * d]); }
+      poly(bg, arc.concat(arc.slice().reverse().map(q => [q[0], q[1] + (Math.sin(rp.a) > -0.2 ? CLIFF_W : 0)]))); bg.fill();
+      const ux = Math.cos(rp.a), uy = Math.sin(rp.a), px = -uy, py = ux, d0 = p.Rf(rp.a) - 120, d1 = p.Rf(rp.a) + 90, w = Math.tan(rp.half) * p.Rf(rp.a);
+      poly(bg, [[p.x + ux * d0 + px * w, p.y + uy * d0 + py * w], [p.x + ux * d1 + px * w, p.y + uy * d1 + py * w], [p.x + ux * d1 - px * w, p.y + uy * d1 - py * w], [p.x + ux * d0 - px * w, p.y + uy * d0 - py * w]]); bg.fill();
+    }
+    const read = c => { const d = c.getContext('2d').getImageData(0, 0, cw, ch).data, out = new Uint8Array(cw * ch); for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 110 ? 1 : 0; return out; };
+    return { cw, ch, CC, block: read(bc), high: read(hc) };
+  }
+  const cliffAt = (C, x, y) => { if (!C) return false; const c = Math.floor(x / C.CC), r = Math.floor(y / C.CC); return c >= 0 && r >= 0 && c < C.cw && r < C.ch && C.block[r * C.cw + c] === 1; };
+  const highAt = (C, x, y) => { if (!C) return false; const c = Math.floor(x / C.CC), r = Math.floor(y / C.CC); return c >= 0 && r >= 0 && c < C.cw && r < C.ch && C.high[r * C.cw + c] === 1; };
   const segDist = (px, py, a, b) => {
     const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
     const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2));
@@ -55,7 +88,7 @@
       const along = dx * Math.cos(la) + dy * Math.sin(la), perp = Math.abs(-dx * Math.sin(la) + dy * Math.cos(la));
       return along < 0 || perp > rad + 75;
     });
-    const free = (x, y, rad) => inside(x, y) && structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 26) && props.every(p => Math.hypot(p.x - x, p.y - y) > rad + 50);
+    const free = (x, y, rad, own) => inside(x, y) && offCliff(x, y, rad, own) && structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 26) && props.every(p => Math.hypot(p.x - x, p.y - y) > rad + 50);
     // the way this base faces: away from its own side of the map, toward the enemy gates
     function frontOf(n) {
       const own = n.gate >= 0 ? nodes[n.gate] : gates.reduce((b, g, f) => Math.hypot(g.x - n.x, g.y - n.y) < Math.hypot(b.x - n.x, b.y - n.y) ? Object.assign({}, g, { f }) : b, Object.assign({}, gates[0], { f: 0 }));
@@ -65,10 +98,12 @@
       return Math.atan2(vy, vx);
     }
     function place(n, type, a0, spread, d0, d1, extra = {}) {
-      for (let k = 0; k < 24; k++) {
-        const a = a0 + (r() - 0.5) * 2 * spread, d = d0 + r() * (d1 - d0), rad = FOOT[type];
+      const tries = n.plateau ? 60 : 24, spr = n.plateau ? spread + 0.5 : spread, dd0 = n.plateau ? d0 * 0.85 : d0;
+      for (let k = 0; k < tries; k++) {
+        const a = a0 + (r() - 0.5) * 2 * spr, d = dd0 + r() * (d1 - dd0), rad = FOOT[type];
         const x = n.x + Math.cos(a) * d, y = n.y + Math.sin(a) * d;
-        if (!roadClear(n, x, y, rad * 0.8) || !free(x, y, rad)) continue;
+        if (n.plateau && d - rad < 160) continue;   // keep the capture pad clear
+        if (!roadClear(n, x, y, rad * 0.8) || !free(x, y, rad, n)) continue;
         const s = Object.assign({ type, x, y, r: rad, node: n, flip: r() < 0.5, seed: (r() * 1e6) | 0 }, extra);
         structures.push(s); return s;
       }
@@ -80,13 +115,62 @@
       let run = 0;
       for (let t = front - half; t <= front + half; t += step * (0.9 + r() * 0.25)) {
         const x = n.x + Math.cos(t) * R, y = n.y + Math.sin(t) * R;
-        if (!roadClear(n, x, y, 40) || !free(x, y, 30)) { run = 0; continue; }
+        if (!roadClear(n, x, y, 40) || !free(x, y, 30, n)) { run = 0; continue; }
         if (run >= 2) { run = 0; continue; }   // never more than two sections without a gap
         run++;
         if (r() > keep) { if (r() < 0.4) props.push({ type: 'trap', x, y, a: r() * 6, r: 22 }); continue; }
         props.push({ type: r() < 0.22 ? 'sandbag' : 'wall', x, y, a: t + Math.PI / 2 + (r() - 0.5) * 0.25, r: 44 });
       }
     }
+    // ---------------- elevation: bases on high ground with ramps where the roads come in ----------------
+    // decided before the base layouts, so a high-ground base packs its buildings onto the plateau and its neighbours keep off the cliffs
+    nodes.forEach((n, i) => { n.id = i; });
+    const curves = links.map(([i, j]) => { const a = nodes[i], b = nodes[j]; return { mx: (a.x + b.x) / 2 + (r() - 0.5) * 80, my: (a.y + b.y) / 2 + (r() - 0.5) * 80 }; });
+    const roadPt = (k, from, t) => { const [i, j] = links[k], a = from === i ? nodes[i] : nodes[j], b = from === i ? nodes[j] : nodes[i], c = curves[k];
+      return { x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.mx + t * t * b.x, y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.my + t * t * b.y }; };
+    const plateaus = [];
+    const shapeOf = (R0, e, phi, amp = 1) => { const p1 = r() * 6, p2 = r() * 6, a1 = (0.05 + r() * 0.04) * amp, a2 = (0.03 + r() * 0.03) * amp;
+      return th => R0 * (1 + e * Math.cos(2 * (th - phi))) * (1 + a1 * Math.sin(3 * th + p1) + a2 * Math.sin(5 * th + p2)); };
+    const N_EDGE = 72;
+    function makePlateau(x, y, Rf, high, ramps, node, Rmax) {
+      const pts = [];
+      for (let k = 0; k < N_EDGE; k++) { const th = k / N_EDGE * A.TAU, d = Rf(th); pts.push([clamp(x + Math.cos(th) * d, 30, WW - 30), clamp(y + Math.sin(th) * d, 30, WH - 30)]); }
+      const p = { x, y, pts, Rf, high, ramps, node, Rmax };
+      p.inRamp = th => ramps.some(rp => Math.abs(Math.atan2(Math.sin(th - rp.a), Math.cos(th - rp.a))) < rp.half);
+      plateaus.push(p); return p;
+    }
+    // high-ground bases: the same number on each side so neither faction gets the better terrain
+    const homeOf = n => gates.reduce((b, g, f) => Math.hypot(g.x - n.x, g.y - n.y) < Math.hypot(gates[b].x - n.x, gates[b].y - n.y) ? f : b, 0);
+    // picked a round at a time, one per side; a round that can't give every side one is undone
+    const perSide = r() < 0.4 ? 1 : 2, cands = gates.map((g, f) => nodes.filter(n => n.gate < 0 && homeOf(n) === f).sort(() => r() - 0.5));
+    for (let round = 0; round < perSide; round++) {
+      const before = plateaus.length, picked = [];
+      for (let f = 0; f < nf; f++) {
+      let got = 0;
+      for (const n of cands[f]) {
+        if (got >= 1 || n.plateau) break;
+        const R0 = 330 + r() * 25, Rmax = R0 * 1.1;
+        // neighbours stay clear of the cliff, and further clear on the south side where the face hangs down
+        if (nodes.some(m => { if (m === n) return false; const d = Math.hypot(m.x - n.x, m.y - n.y); return d < Rmax + (m.gate >= 0 ? 600 : 240) + CLIFF_W * Math.max(0, (m.y - n.y) / d); })) continue;
+        if (plateaus.some(q => Math.hypot(q.x - n.x, q.y - n.y) < Rmax + q.Rmax + CLIFF_W + 200)) continue;
+        if (n.y - Rmax < 50 || n.y + Rmax + CLIFF_W > WH - 50 || n.x - Rmax < 50 || n.x + Rmax > WW - 50) continue;
+        const ramps = [];
+        n.adj.forEach(m => {
+          const k = links.findIndex(([i, j]) => (nodes[i] === n && nodes[j] === m) || (nodes[j] === n && nodes[i] === m));
+          let t = 0, q = n; while (t < 0.9) { t += 0.005; q = roadPt(k, n.id, t); if (Math.hypot(q.x - n.x, q.y - n.y) > R0) break; }
+          ramps.push({ a: Math.atan2(q.y - n.y, q.x - n.x), half: 100 / R0 });
+        });
+        n.plateau = makePlateau(n.x, n.y, shapeOf(R0, 0, 0, 0.6), true, ramps, n, Rmax); picked.push(n); got++;
+      }
+      }
+      if (picked.length < nf) { plateaus.length = before; picked.forEach(n => { n.plateau = null; }); break; }
+    }
+    // nothing of another base may sit on a plateau or its cliff; a high-ground base keeps everything on top
+    const offCliff = (x, y, rad, own) => plateaus.every(q => {
+      const dx = x - q.x, dy = y - q.y, d = Math.hypot(dx, dy) || 1, R = q.Rf(Math.atan2(dy, dx));
+      if (own && q.node === own) return d + rad * 0.6 < R - 22;
+      return d > R + rad + 40 + CLIFF_W * Math.max(0, dy / d);
+    });
     const names = NAMES.slice().sort(() => r() - 0.5);
     let li = 0;
     const maxD = Math.hypot(WW / 2, WH / 2);
@@ -113,19 +197,32 @@
                     ['tower', F + (r() < 0.5 ? 1.7 : -1.7), 0.3, 205, 260]];
       if (r() < 0.35) plan.splice(1, 1);           // not every base got its second bunker built
       if (r() < 0.25) plan.splice(plan.findIndex(p => p[0] === 'turret'), 1);
+      const tight = n.plateau ? 0.86 : 1;   // high-ground bases pack tighter to fit on the plateau
       for (const [type, a, s, d0, d1] of plan) {
         const ruined = type !== 'tower' && r() < ruinP;
-        place(n, ruined ? 'ruin' : type, a, s, d0, d1, ruined ? { was: type } : {});
+        place(n, ruined ? 'ruin' : type, a, s, d0 * tight, d1 * tight, ruined ? { was: type } : {});
       }
       n.buildings = structures.filter(s => s.node === n);
-      wallLine(n, F, 345 + r() * 30, 0.9 + r() * 0.5, 0.7);
+      if (!n.plateau) wallLine(n, F, 345 + r() * 30, 0.9 + r() * 0.5, 0.7);   // on high ground the cliff is the wall
       if (r() < 0.6) { const t = F + Math.PI + (r() - 0.5); props.push({ type: 'sandbag', x: n.x + Math.cos(t) * 190, y: n.y + Math.sin(t) * 190, a: t + Math.PI / 2, r: 44 }); }
       // spawn behind the capture zone, away from the front
       n.spawn = { x: n.x + Math.cos(F + Math.PI) * 110, y: n.y + Math.sin(F + Math.PI) * 110 };
     });
+    // ridges: long walls of rock in open ground that channel the fighting (nobody can get on top)
+    for (let k = 0, tries = 0; k < 3 && tries < 800; tries++) {
+      const R0 = 150 + r() * 110, e = 0.3 + r() * 0.15, Rmax = R0 * (1 + e) * 1.1, x = 200 + r() * (WW - 400), y = 200 + r() * (WH - 400);
+      if (y - Rmax < 60 || y + Rmax + CLIFF_W > WH - 60) continue;
+      if (nodes.some(m => Math.hypot(m.x - x, m.y - y) < Rmax + (m.gate >= 0 ? 650 : 420))) continue;
+      if (links.some(([i, j]) => segDist(x, y, nodes[i], nodes[j]) < Rmax + CLIFF_W * 0.6 + 100)) continue;
+      if (plateaus.some(p => Math.hypot(p.x - x, p.y - y) < Rmax + p.Rmax + CLIFF_W + 200)) continue;
+      if (structures.some(s => Math.hypot(s.x - x, s.y - y) < Rmax + s.r + CLIFF_W)) continue;
+      makePlateau(x, y, shapeOf(R0, e, r() * Math.PI), false, [], null, Rmax); k++;
+    }
+    const cliff = rasterCliffs(plateaus);
+    const nearCliff = (x, y, rad) => { if (cliffAt(cliff, x, y)) return true; for (let k = 0; k < 8; k++) { const a = k / 8 * A.TAU; if (cliffAt(cliff, x + Math.cos(a) * (rad + 45), y + Math.sin(a) * (rad + 45))) return true; } return false; };
     // ---------------- the land between bases: chokepoints, wrecks, tank traps ----------------
     const rockList = [];
-    const rockFree = (x, y, rad) => inside(x, y, 60) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 560 : 430) + rad) &&
+    const rockFree = (x, y, rad) => inside(x, y, 60) && !nearCliff(x, y, rad) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 560 : 430) + rad) &&
       links.every(([i, j]) => segDist(x, y, nodes[i], nodes[j]) > 95 + rad) && rockList.every(q => Math.hypot(q[0] - x, q[1] - y) > q[2] + rad + 30) &&
       structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 30);
     for (const [i, j] of links) {
@@ -163,7 +260,7 @@
     }
     // ---------------- scenery: dead trees, alien growth, pipelines, power lines, wrecks, bones, tar pools ----------------
     const decor = [], pools = [];
-    const sceneFree = (x, y, rad) => inside(x, y, 80) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 520 : 330) + rad * 0.6) &&
+    const sceneFree = (x, y, rad) => inside(x, y, 80) && !nearCliff(x, y, rad * 0.8) && nodes.every(n => Math.hypot(n.x - x, n.y - y) > (n.gate >= 0 ? 520 : 330) + rad * 0.6) &&
       links.every(([i, j]) => segDist(x, y, nodes[i], nodes[j]) > 70 + rad) && rockList.every(q => Math.hypot(q[0] - x, q[1] - y) > q[2] + rad + 10) &&
       structures.every(s => Math.hypot(s.x - x, s.y - y) > s.r + rad + 20) && props.every(p => Math.hypot(p.x - x, p.y - y) > rad + 40) &&
       decor.every(d => Math.hypot(d.x - x, d.y - y) > d.r + rad + 30) && pools.every(p => Math.hypot(p.x - x, p.y - y) > p.r + rad + 30);
@@ -187,7 +284,7 @@
       if (!sceneFree(x, y, rad)) continue;
       pools.push({ x, y, r: rad, kind: r() < 0.6 ? 'tar' : 'toxic', seed: (r() * 1e6) | 0 }); k++;
     }
-    return { nf, seed, WW, WH, PW, PH, nodes, links, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), structures, props, decor, pools,
+    return { nf, seed, WW, WH, PW, PH, nodes, links, curves, plateaus, cliff, gates: nodes.slice(0, nf), facilities: nodes.slice(nf), structures, props, decor, pools,
       rocks: makeRocks(rockList, seed), center: { x: WW / 2, y: WH / 2 } };
   }
 
@@ -244,9 +341,8 @@
       g.restore();
     }
     // roads along the lattice
-    for (const [i, j] of C.links) {
-      const a = C.nodes[i], b = C.nodes[j];
-      const mx = (a.x + b.x) / 2 + (r() - 0.5) * 80, my = (a.y + b.y) / 2 + (r() - 0.5) * 80;
+    C.links.forEach(([i, j], li) => {
+      const a = C.nodes[i], b = C.nodes[j], { mx, my } = C.curves[li];
       const path = () => { g.beginPath(); g.moveTo(SX(a.x), SY(a.y)); g.quadraticCurveTo(SX(mx), SY(my), SX(b.x), SY(b.y)); };
       g.lineCap = 'round';
       path(); g.strokeStyle = 'rgba(10,9,8,0.35)'; g.lineWidth = 78; g.stroke();
@@ -268,7 +364,7 @@
         else if (k < 34) { const pr = 4 + r() * 7; g.fillStyle = 'rgba(10,9,8,0.7)'; A.ell(g, x + ox * r() * 18, y + oy * r() * 12, pr, pr * TILT); g.fill(); g.strokeStyle = 'rgba(200,180,160,0.08)'; g.lineWidth = 1; g.stroke(); }
         else { let cx = x, cy = y; g.beginPath(); g.moveTo(cx, cy); for (let m = 0; m < 4; m++) { cx += (r() - 0.5) * 30; cy += (r() - 0.5) * 14; g.lineTo(cx, cy); } g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1; g.stroke(); }
       }
-    }
+    });
     // tar pits and toxic pools: dark glossy surfaces with a crusted rim (their glow is drawn live)
     for (const p of C.pools) {
       const x = SX(p.x), y = SY(p.y), rr = p.r;
@@ -322,6 +418,7 @@
       else if (k < 0.7) crates(g, x, y, r);
       else plating(g, x, y, r);
     }
+    paintCliffs(g, C, r);
     // soft edges so the continent sits in space when seen from far away
     const edge = (x0, y0, x1, y1, c0, c1) => { const e = g.createLinearGradient(x0, y0, x1, y1); e.addColorStop(0, c0); e.addColorStop(1, c1); return e; };
     g.fillStyle = edge(0, 0, 0, TOP + 40, 'rgba(5,6,10,1)', 'rgba(5,6,10,0)'); g.fillRect(0, 0, PW, TOP + 40);
@@ -340,6 +437,144 @@
       if (nd.gate >= 0) platform(g, SX(nd.x), SY(nd.y), 260, A.F[nd.gate].color, r, true);
       else platform(g, SX(nd.x), SY(nd.y), 150, '#8b9aa8', r, false);
     });
+  }
+
+  // ---------------- cliffs: plateau tops, rock faces hanging below the south edges, ramps ----------------
+  function paintCliffs(g, C, r) {
+    const H = CLIFF_H, mix = (c0, c1, t) => 'rgb(' + c0.map((v, i) => Math.round(v + (c1[i] - v) * t)).join(',') + ')';
+    const angD = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    for (const p of C.plateaus) {
+      const P = p.pts, n = P.length, S = P.map(([x, y]) => [SX(x), SY(y)]), nx2 = k => (k + 1) % n;
+      const path = () => { g.beginPath(); S.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); };
+      const edgeTh = k => Math.atan2((P[k][1] + P[nx2(k)][1]) / 2 - p.y, (P[k][0] + P[nx2(k)][0]) / 2 - p.x);
+      const ramp = k => p.inRamp(edgeTh(k)), south = k => P[nx2(k)][0] - P[k][0] < 0;
+      const xs = S.map(q => q[0]), ys = S.map(q => q[1]), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+      const faces = []; for (let k = 0; k < n; k++) if (south(k) && !ramp(k)) faces.push(k);
+      const quad = (k, h0, h1) => { const a = S[k], b = S[nx2(k)]; g.moveTo(a[0], a[1] + h0); g.lineTo(b[0], b[1] + h0); g.lineTo(b[0], b[1] + h1); g.lineTo(a[0], a[1] + h1); g.closePath(); };
+      // the face itself, with a ragged foot where it meets the talus
+      const jag = x => 5 * Math.sin(x * 0.07) + 4 * Math.sin(x * 0.19 + 1.3) + 2 * Math.sin(x * 0.53);
+      const face = k => { const a = S[k], b = S[nx2(k)], m = 4; g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); for (let i = m; i >= 0; i--) { const t = i / m, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t; g.lineTo(x, y + H + jag(x)); } g.closePath(); };
+      // shadow the cliff throws on the low ground at its foot
+      for (const k of faces) {
+        const a = S[k], b = S[nx2(k)], y = Math.min(a[1], b[1]) + H, sh = g.createLinearGradient(0, y - 4, 0, y + 46);
+        sh.addColorStop(0, 'rgba(0,0,0,0.7)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sh; g.beginPath(); quad(k, H - 4, H + 60); g.fill();
+      }
+      // top surface: wind-scoured and paler than the lowland, sunlit toward the north-west
+      g.save(); path(); g.clip();
+      const tg = g.createLinearGradient(bx0, by0, bx1, by1);
+      tg.addColorStop(0, p.high ? 'rgba(200,178,140,0.3)' : 'rgba(170,150,125,0.32)'); tg.addColorStop(1, 'rgba(120,100,80,0.16)');
+      g.fillStyle = tg; g.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+      for (let i = 0; i < (bx1 - bx0) * (by1 - by0) / 500; i++) {
+        const x = bx0 + r() * (bx1 - bx0), y = by0 + r() * (by1 - by0), s = 3 + r() * 14;
+        g.fillStyle = r() < 0.5 ? 'rgba(220,200,170,0.07)' : 'rgba(0,0,0,0.1)'; A.ell(g, x, y, s, s * TILT * 0.6); g.fill();
+      }
+      if (!p.high) for (let i = 0; i < (bx1 - bx0) * (by1 - by0) / 1400; i++) {      // broken rock on the ridge tops
+        const x = bx0 + r() * (bx1 - bx0), y = by0 + r() * (by1 - by0), s = 4 + r() * 12;
+        g.fillStyle = 'rgba(0,0,0,0.35)'; A.ell(g, x + 2, y + 2, s, s * 0.55); g.fill();
+        g.fillStyle = ['#5a5048', '#4a423b', '#665b50'][i % 3]; A.ell(g, x, y, s, s * 0.55); g.fill();
+        g.fillStyle = 'rgba(255,235,210,0.15)'; A.ell(g, x - s * 0.3, y - s * 0.2, s * 0.45, s * 0.2); g.fill();
+      }
+      // darker band just inside the rim so the edge reads as a drop
+      g.lineWidth = 26; g.strokeStyle = 'rgba(0,0,0,0.12)'; path(); g.stroke();
+      g.restore();
+      // rock faces, lit from the west
+      faces.sort((a, b) => Math.min(S[a][1], S[nx2(a)][1]) - Math.min(S[b][1], S[nx2(b)][1]));
+      for (const k of faces) {
+        const dx = P[nx2(k)][0] - P[k][0], dy = P[nx2(k)][1] - P[k][1], L = Math.hypot(dx, dy) || 1, nx = dy / L;
+        const lit = Math.max(0, Math.min(1, 0.55 - 0.45 * nx)), a = S[k];
+        const fg = g.createLinearGradient(0, a[1], 0, a[1] + H);
+        fg.addColorStop(0, mix([96, 82, 68], [166, 146, 120], lit)); fg.addColorStop(0.5, mix([64, 55, 46], [118, 102, 84], lit)); fg.addColorStop(1, mix([34, 29, 25], [62, 53, 45], lit));
+        g.fillStyle = fg; g.beginPath(); face(k); g.fill();
+      }
+      g.save(); g.beginPath(); for (const k of faces) face(k); g.clip();
+      // columns of weathered rock: soft light and dark vertical bands that drift along the cliff
+      const col = x => Math.sin(x * 0.11) + 0.6 * Math.sin(x * 0.047 + 2) + 0.4 * Math.sin(x * 0.29 + 1);
+      for (const k of faces) {
+        const a = S[k], b = S[nx2(k)], x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]);
+        for (let x = Math.floor(x0); x < x1; x += 3) {
+          const t = (x - a[0]) / ((b[0] - a[0]) || 1), y = a[1] + (b[1] - a[1]) * t, v = col(x);
+          g.fillStyle = v > 0 ? 'rgba(255,236,210,' + (0.09 * v).toFixed(3) + ')' : 'rgba(0,0,0,' + (-0.16 * v).toFixed(3) + ')';
+          const top = 4 + Math.abs(Math.sin(x * 0.37)) * 10;
+          g.fillRect(x, y + top, 3, H - top + 12);
+        }
+      }
+      // a few deep cracks, and one broken ledge part-way down
+      for (const k of faces) {
+        const a = S[k], b = S[nx2(k)], w = Math.abs(b[0] - a[0]);
+        for (let i = 0; i < w / 45; i++) {
+          const t = r(), x = a[0] + (b[0] - a[0]) * t, y0 = a[1] + (b[1] - a[1]) * t + r() * H * 0.25, len = H * (0.35 + r() * 0.6);
+          g.beginPath(); g.moveTo(x, y0); let cx = x; for (let s = 1; s <= 5; s++) { cx += (r() - 0.5) * 7; g.lineTo(cx, y0 + len * s / 5); }
+          g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 2 + r() * 2; g.stroke();
+          g.beginPath(); g.moveTo(x + 2, y0 + 2); g.lineTo(cx + 2, y0 + len); g.strokeStyle = 'rgba(255,236,210,0.08)'; g.lineWidth = 1; g.stroke();
+        }
+        if (r() < 0.5) {
+          const t0 = r() * 0.5, t1 = t0 + 0.3 + r() * 0.2, f = 0.35 + r() * 0.3;
+          g.beginPath(); g.moveTo(a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0 + H * f); g.lineTo(a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1 + H * f + (r() - 0.5) * 6);
+          g.strokeStyle = 'rgba(0,0,0,0.38)'; g.lineWidth = 3; g.stroke();
+        }
+        for (let i = 0; i < w / 4; i++) {
+          const t = r(), x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t + r() * H;
+          g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(255,235,210,0.06)'; g.fillRect(x, y, 1 + r() * 2.5, 1 + r() * 2);
+        }
+      }
+      // sunlit lip along the top of the face
+      for (const k of faces) {
+        const a = S[k], lg = g.createLinearGradient(0, a[1], 0, a[1] + 9);
+        lg.addColorStop(0, 'rgba(255,238,210,0.45)'); lg.addColorStop(1, 'rgba(255,235,205,0)'); g.fillStyle = lg; g.beginPath(); quad(k, 0, 9); g.fill();
+      }
+      g.restore();
+      // talus: fallen rock piled at the foot of the cliff
+      for (const k of faces) {
+        const a = S[k], b = S[nx2(k)];
+        for (let i = 0; i < Math.abs(b[0] - a[0]) / 9; i++) {
+          const t = r(), x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t + H - 2 + r() * 12, s = 2 + r() * r() * 9;
+          g.fillStyle = 'rgba(0,0,0,0.4)'; A.ell(g, x + 1.5, y + 1, s, s * 0.6); g.fill();
+          g.fillStyle = ['#4e463e', '#3c3530', '#5e544a'][i % 3]; A.ell(g, x, y, s, s * 0.6); g.fill();
+        }
+      }
+      // rim lines: a bright lip on the faces, a dark drop line on the north edges
+      g.lineCap = 'round';
+      for (let k = 0; k < n; k++) {
+        if (ramp(k)) continue;
+        const a = S[k], b = S[nx2(k)];
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
+        if (south(k)) { g.strokeStyle = 'rgba(255,236,205,0.8)'; g.lineWidth = 2.5; g.stroke(); }
+        else {
+          g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 5; g.stroke();
+          g.beginPath(); g.moveTo(a[0], a[1] + 3); g.lineTo(b[0], b[1] + 3); g.strokeStyle = 'rgba(240,220,190,0.22)'; g.lineWidth = 1.5; g.stroke();
+        }
+      }
+      // ramps: a graded slope cut into the cliff where the road comes up
+      for (const rp of p.ramps) {
+        const ks = []; for (let k = 0; k < n; k++) if (Math.abs(angD(edgeTh(k), rp.a)) < rp.half) ks.push(k);
+        if (!ks.length) continue;
+        const down = ks.filter(south);
+        for (const k of down) {
+          const a = S[k], rg = g.createLinearGradient(0, a[1], 0, a[1] + H);
+          rg.addColorStop(0, 'rgba(96,86,74,0.55)'); rg.addColorStop(1, 'rgba(40,36,32,0.35)');
+          g.fillStyle = rg; g.beginPath(); quad(k, 0, H); g.fill();
+          for (let s = 1; s < 8; s++) { g.beginPath(); quad(k, H * s / 8, H * s / 8 + 2); g.fillStyle = 'rgba(0,0,0,0.22)'; g.fill(); }
+        }
+        // retaining walls and marker lights on both sides of the cut
+        let lo = ks[0], hi = ks[0];
+        for (const k of ks) { if (angD(edgeTh(k), rp.a) < angD(edgeTh(lo), rp.a)) lo = k; if (angD(edgeTh(k), rp.a) > angD(edgeTh(hi), rp.a)) hi = k; }
+        for (const v of [S[lo], S[nx2(hi)]]) {
+          if (down.length) { g.fillStyle = 'rgba(20,17,15,0.85)'; g.fillRect(v[0] - 3, v[1], 6, H); g.fillStyle = 'rgba(255,230,190,0.25)'; g.fillRect(v[0] - 3, v[1], 2, H); }
+          g.fillStyle = '#6a6258'; g.fillRect(v[0] - 7, v[1] - 6, 14, 8); g.fillStyle = 'rgba(255,200,80,0.85)'; g.fillRect(v[0] - 5, v[1] - 5, 3, 3);
+        }
+        if (!down.length) {
+          // a slope dropping away to the north: steps cut into the top surface just inside the rim
+          for (let s = 1; s <= 5; s++) {
+            g.beginPath();
+            for (let i = 0; i <= 12; i++) {
+              const th = rp.a - rp.half + rp.half * 2 * i / 12, d = p.Rf(th) - s * 18, x = SX(p.x + Math.cos(th) * d), y = SY(p.y + Math.sin(th) * d);
+              i ? g.lineTo(x, y) : g.moveTo(x, y);
+            }
+            g.strokeStyle = 'rgba(0,0,0,' + (0.32 - s * 0.04) + ')'; g.lineWidth = 2; g.stroke();
+          }
+        }
+      }
+    }
   }
 
   // terrain zones painted under everything: wind-rippled ash dunes, rust sand, cracked salt flats, columnar basalt
@@ -453,5 +688,5 @@
     g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, rad, 0, A.TAU); g.fill(); g.restore();
   }
 
-  BB.world = { WW, WH, PW, PH, TOP, Y0: TOP, SX, SY, depth, TILT, LETTERS, continent, makeRocks, paintGround, scorch, crater, segDist };
+  BB.world = { WW, WH, PW, PH, TOP, Y0: TOP, SX, SY, depth, TILT, LETTERS, continent, makeRocks, paintGround, scorch, crater, segDist, cliffAt, highAt, CLIFF_H, CLIFF_W };
 })();

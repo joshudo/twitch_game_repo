@@ -145,7 +145,7 @@ This is an original game built on patterns that have proven themselves in chat-d
 
 # VOIDFRONT — a Twitch chat war (second game)
 
-A darker, more serious mode in the style of classic sci-fi real-time strategy. Viewers **enlist in a faction** and fight as armored troopers on a battlefield with bases, capture points and void-crystal rock formations. Chat votes on its faction's orders, loads abilities, and pays for orbital strikes. Factions, units, art and names are all original.
+A darker, more serious mode in the style of classic sci-fi real-time strategy. Viewers **enlist in a faction** and fight as armored troopers on a battlefield with bases, capture points, cliffs and rock formations. Some bases sit on high ground that can only be reached by ramps, and troops shooting down from it hit harder and reach further. Chat votes on its faction's orders, loads abilities, and pays for orbital strikes. Factions, units, art and names are all original.
 
 | Briefing (continent overview) | Auto camera on the biggest fight | Close-up | $10 capital barrage |
 |---|---|---|---|
@@ -231,7 +231,7 @@ war-brand.html    VOIDFRONT brand kit (exports to brand/voidfront/)
 war-scenes.html   VOIDFRONT animated OBS scenes
 js/war/config.js  defaults (URL-overridable)
 js/war/art.js     factions, jointed troopers, tanks, gunships, walker, gates, facility buildings, rocks, emblems, logo, HUD, icons
-js/war/world.js   continent generator (facilities, lattice, rocks), oblique projection, pre-rendered terrain
+js/war/world.js   continent generator (facilities, lattice, plateaus, cliffs and ramps, rocks), oblique projection, pre-rendered terrain
 js/war/sim.js     war simulation: AI, vehicles, lattice capture, spawns, votes, support, heat map, war flow, stats
 js/war/camera.js  auto-director camera (follows the biggest fight) + manual controls
 js/war/sprites.js sprite-sheet spec, loader and drawing (falls back to code-drawn art)
