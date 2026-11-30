@@ -386,6 +386,14 @@
   const NAV = 40;
   let navW = 0, navH = 0, navBlock = null, navMain = null, infBlock = null, infMain = null;
   const cliffAt = (x, y) => W.cliffAt(G.cliff, x, y), highAt = (x, y) => W.highAt(G.cliff, x, y);
+  // nearest point outside every cliff, on high ground or low ground as asked
+  function freeSpot(x, y, high) {
+    for (let d = 10; d <= 320; d += 10) for (let k = 0; k < 16; k++) {
+      const a = k / 16 * TAU, qx = x + Math.cos(a) * d, qy = y + Math.sin(a) * d;
+      if (!cliffAt(qx, qy) && !!highAt(qx, qy) === !!high) return { x: qx, y: qy };
+    }
+    return null;
+  }
   // is the straight walk from a to b free of cliffs? (low ground ↔ high ground only through a ramp)
   function cliffLine(ax, ay, bx, by) {
     if (!G.cliff) return true;
@@ -658,12 +666,16 @@
         const d = Math.hypot(ox, oy), min = o.r * 0.9 + (VEH[u.kind] ? u.r * 0.5 : u.r);
         if (d < min && d > 0) { u.x = o.x + ox / d * min; u.y = o.y + oy / d * min; if (VEH[u.kind]) u.touch = true; }
       }
-      if (G.cliff && !cliffAt(px0, py0)) {
+      if (G.cliff && cliffAt(px0, py0)) {
+        // put here by a spawn, pod or formation rather than walking in: step out to the side it belongs on, never through
+        const s = freeSpot(u.x, u.y, u.high) || freeSpot(u.x, u.y, !u.high);
+        if (s) { u.x = s.x; u.y = s.y; }
+      } else if (G.cliff) {
         const fr = VEH[u.kind] ? u.r * 0.45 : 0, hx = Math.cos(u.heading || 0) * fr, hy = Math.sin(u.heading || 0) * fr;
         const bad = (x, y) => cliffAt(x, y) || (fr && cliffAt(x + hx, y + hy));
         if (bad(u.x, u.y)) {
           if (!bad(u.x, py0)) u.y = py0; else if (!bad(px0, u.y)) u.x = px0; else { u.x = px0; u.y = py0; }
-          if (VEH[u.kind]) u.touch = true; else if (!u.detourT) u.stuckT += dt * 2;
+          if (VEH[u.kind]) u.touch = true; else if (!(u.detourT > 0)) u.stuckT += dt * 2;
         }
       }
       u.high = highAt(u.x, u.y);

@@ -313,14 +313,14 @@
     // so a melee shows a few readable names instead of a pile of unreadable ones
     const hits = (r) => placed.some(p => r.x0 < p.x1 && r.x1 > p.x0 && r.y0 < p.y1 && r.y1 > p.y0);
     names.sort((a, b) => b.pri - a.pri || a.top - b.top);
-    for (const n of names) {
+    const placeName = n => {
       const u = n.u, size = n.beacon ? 22 : 16, label = u.kind === 'walker' ? '⬢ ' + u.name : u.name;
       const w = A.textW(g, label, size, { weight: 800 });
       let y = n.top - (n.beacon ? 16 : 11);
       const r = { x0: n.x - w / 2 - 12, x1: n.x + w / 2 + 6, y0: y - size * 0.6 - 3, y1: y + size * 0.6 + 3 };
       // a beacon name never gets dropped: if another one is in the way, stack it above
       for (let tries = 0; n.pri >= 3 && tries < 6 && hits(r); tries++) { y -= size + 10; r.y0 -= size + 10; r.y1 -= size + 10; }
-      if (n.pri < 3 && hits(r)) continue;
+      if (n.pri < 3 && hits(r)) return;
       placed.push(r);
       if (n.beacon) {
         // "that's me": a light pillar, an expanding ring and a big name for the player who just typed
@@ -337,8 +337,8 @@
       }
       A.text(g, label, n.x, y, size, n.beacon ? F[u.f].light : '#f4f8ff', { weight: 800, stroke: 'rgba(0,0,0,0.9)', strokeW: 4 });
       if (u.owner.vet && u.kind === 'inf') A.chevrons(g, n.x - w / 2 - 9, y + 2, u.owner.vet, '#ffd23a');
-    }
-    radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 6).forEach(u => {
+    };
+    const placeRadio = u => {
       const [x, y0] = scr(u.x, u.y, 46 * US); const y = y0 - 40;
       const txt = u.radio.text, w = Math.min(420, A.textW(g, txt, 17, { weight: 600 }) + 24), a = Math.min(1, u.radio.t * 2, (4.5 - u.radio.t) * 6);
       const bx = Math.max(8, Math.min(VW - w - 8, x - w / 2)), r = { x0: bx, x1: bx + w, y0: y - 28, y1: y };
@@ -351,7 +351,11 @@
       g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x, y + 8); g.lineTo(x + 6, y); g.fill();
       A.text(g, txt, bx + 13, y - 14, 17, '#e8f2ff', { align: 'left', weight: 600 });
       g.restore();
-    });
+    };
+    // beacons and active players first, then what chat is saying, then the quiet names fill whatever room is left
+    for (const n of names) if (n.pri >= 2) placeName(n);
+    radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 6).forEach(placeRadio);
+    for (const n of names) if (n.pri < 2) placeName(n);
     for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + s.rad * TILT * cam.z + 22, 20, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
   }
 

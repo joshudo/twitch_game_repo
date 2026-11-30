@@ -148,7 +148,8 @@
       for (let f = 0; f < nf; f++) {
       let got = 0;
       for (const n of cands[f]) {
-        if (got >= 1 || n.plateau) break;
+        if (got >= 1) break;
+        if (n.plateau) continue;   // already high ground from an earlier round
         const R0 = 330 + r() * 25, Rmax = R0 * 1.1;
         // neighbours stay clear of the cliff, and further clear on the south side where the face hangs down
         if (nodes.some(m => { if (m === n) return false; const d = Math.hypot(m.x - n.x, m.y - n.y); return d < Rmax + (m.gate >= 0 ? 600 : 240) + CLIFF_W * Math.max(0, (m.y - n.y) / d); })) continue;
@@ -168,7 +169,7 @@
     // nothing of another base may sit on a plateau or its cliff; a high-ground base keeps everything on top
     const offCliff = (x, y, rad, own) => plateaus.every(q => {
       const dx = x - q.x, dy = y - q.y, d = Math.hypot(dx, dy) || 1, R = q.Rf(Math.atan2(dy, dx));
-      if (own && q.node === own) return d + rad * 0.6 < R - 22;
+      if (own && q.node === own) return d + rad < R - 28;   // the whole footprint stays inside the rim
       return d > R + rad + 40 + CLIFF_W * Math.max(0, dy / d);
     });
     const names = NAMES.slice().sort(() => r() - 0.5);
@@ -216,6 +217,7 @@
       if (links.some(([i, j]) => segDist(x, y, nodes[i], nodes[j]) < Rmax + CLIFF_W * 0.6 + 100)) continue;
       if (plateaus.some(p => Math.hypot(p.x - x, p.y - y) < Rmax + p.Rmax + CLIFF_W + 200)) continue;
       if (structures.some(s => Math.hypot(s.x - x, s.y - y) < Rmax + s.r + CLIFF_W)) continue;
+      if (props.some(p => Math.hypot(p.x - x, p.y - y) < Rmax + p.r + CLIFF_W)) continue;
       makePlateau(x, y, shapeOf(R0, e, r() * Math.PI), false, [], null, Rmax); k++;
     }
     const cliff = rasterCliffs(plateaus);

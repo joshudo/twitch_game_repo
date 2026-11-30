@@ -43,10 +43,12 @@
   let tour = -1, tourT = 0;
   cam.update = function (dt) {
     if (cam.manualT > 0) { cam.manualT -= dt; if (cam.manualT <= 0 && cam.mode === 'manual') cam.mode = 'auto'; }
+    if (G.state !== 'briefing') { tour = -1; tourT = 0; }   // every briefing starts its tour fresh on the new continent
     if (G.state === 'briefing' && cam.mode === 'auto' && G.points.length) {
       // briefing flyover: drift from base to base above the lower-third panel
       tourT -= dt;
-      if (tourT <= 0 || tour < 0) { tour = (tour + 1) % (G.points.length + G.side.length); tourT = 6; }
+      const stops = G.points.length + G.side.length;
+      if (tourT <= 0 || tour < 0 || tour >= stops) { tour = (tour + 1) % stops; tourT = 6; }
       const p = tour < G.points.length ? G.points[tour] : G.side[tour - G.points.length].hq;
       cam.tx = W.SX(p.x) + (tourT - 3) * 30; cam.ty = W.SY(p.y) + 150 / 0.95; cam.tz = 0.95; cam.label = ''; cam.battle = false; cam.cell = -1;
     } else if (G.state !== 'war' || cam.mode === 'overview') {
