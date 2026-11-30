@@ -38,12 +38,12 @@ BB.SPRITES = {
   "gunship_helios": {
    "file": "gunship_helios.png",
    "baked": false,
-   "v": 1795990609975
+   "v": 1796019872401
   },
   "shadow_helios": {
    "file": "shadow_helios.png",
    "baked": false,
-   "v": 1795990641131
+   "v": 1796019911175
   },
   "trooper_cobalt": {
    "file": "trooper_cobalt.png",
@@ -83,12 +83,12 @@ BB.SPRITES = {
   "gunship_cobalt": {
    "file": "gunship_cobalt.png",
    "baked": false,
-   "v": 1795990670430
+   "v": 1796019943817
   },
   "shadow_cobalt": {
    "file": "shadow_cobalt.png",
    "baked": false,
-   "v": 1795990701707
+   "v": 1796019978484
   },
   "trooper_ashen": {
    "file": "trooper_ashen.png",
@@ -128,12 +128,12 @@ BB.SPRITES = {
   "gunship_ashen": {
    "file": "gunship_ashen.png",
    "baked": false,
-   "v": 1795990730273
+   "v": 1796020011216
   },
   "shadow_ashen": {
    "file": "shadow_ashen.png",
    "baked": false,
-   "v": 1795990760754
+   "v": 1796020044378
   },
   "trooper_helios": {
    "file": "trooper_helios.png",

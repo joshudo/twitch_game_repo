@@ -622,10 +622,15 @@ def gunship(fac):
     parts = [
         rbox('Fuselage', (4.6, 1.1, 0.78), (0, 0, z), m=M['armor'], r=0.2, taper=(0.9, 0.75)),
         rbox('Spine', (3.2, 0.5, 0.2), (-0.4, 0, z + 0.45), m=M['armorD'], r=0.08),
-        rbox('Nose', (1.4, 0.9, 0.62), (2.6, 0, z - 0.05), m=M['armor'], r=0.15, taper=(0.25, 0.5), shift=(0.3, 0)),
-        rbox('Canopy', (1.05, 0.62, 0.38), (1.5, 0, z + 0.45), m=M['glass'], r=0.14, taper=(0.6, 0.8)),
-        rbox('CanopyFrame', (1.1, 0.06, 0.4), (1.5, 0, z + 0.46), m=M['metal'], r=0.02, taper=(0.6, 1)),
-        rbox('CanopyGlow', (0.3, 0.05, 0.03), (1.3, 0, z + 0.6), m=M['glow'], r=0.01),
+        # long faceted nose cone tapering forward out of the fuselage, drooping slightly, with a dark radome tip
+        # (built as a box lying along +x: local x is down, local y is across, the tapered face points forward)
+        rbox('Nose', (0.66, 0.98, 1.3), (2.75, 0, z - 0.06), (0, 90, 0), m=M['armor'], r=0.05, taper=(0.3, 0.26), shift=(0.07, 0)),
+        rbox('NoseTip', (0.2, 0.26, 0.16), (3.47, 0, z - 0.03), (0, 90, 0), m=M['armorD'], r=0.03, taper=(0.45, 0.45)),
+        rbox('NoseSeam', (0.7, 1.02, 0.05), (2.15, 0, z - 0.06), (0, 90, 0), m=M['armorD'], r=0.01),
+        # canopy stretched forward so the glass runs down into the nose
+        rbox('Canopy', (1.5, 0.6, 0.36), (1.75, 0, z + 0.44), m=M['glass'], r=0.12, taper=(0.5, 0.75), shift=(0.18, 0)),
+        rbox('CanopyFrame', (1.55, 0.06, 0.38), (1.75, 0, z + 0.45), m=M['metal'], r=0.02, taper=(0.5, 1), shift=(0.18, 0)),
+        rbox('CanopyGlow', (0.3, 0.05, 0.03), (1.45, 0, z + 0.6), m=M['glow'], r=0.01),
         rbox('Belly', (3.6, 0.9, 0.26), (-0.1, 0, z - 0.45), m=M['armorD'], r=0.08),
         rbox('IntakeL', (0.8, 0.25, 0.35), (0.6, 0.6, z + 0.1), m=M['metal'], r=0.06), rbox('IntakeR', (0.8, 0.25, 0.35), (0.6, -0.6, z + 0.1), m=M['metal'], r=0.06),
         rbox('IntakeMouthL', (0.05, 0.2, 0.28), (1.0, 0.6, z + 0.1), m=M['black'], r=0.02), rbox('IntakeMouthR', (0.05, 0.2, 0.28), (1.0, -0.6, z + 0.1), m=M['black'], r=0.02),
@@ -634,9 +639,10 @@ def gunship(fac):
         rbox('TailFinR', (0.8, 0.06, 0.6), (-2.3, -0.45, z + 0.5), (-20, 0, 0), m=M['armor'], r=0.02, taper=(0.5, 1), shift=(-0.3, 0)),
         rbox('Stripe', (0.4, 1.12, 0.8), (0.3, 0, z), m=M['accent'], r=0.02),
         # chin sensor turret with cannon
-        ball('ChinTurret', 0.2, (2.0, 0, z - 0.45), m=M['armorD']),
-        cyl('ChinGun', 0.04, 0.6, (2.35, 0, z - 0.5), (0, 90, 0), m=M['black'], seg=8),
-        ball('ChinLens', 0.07, (2.15, 0.12, z - 0.4), m=M['glow']),
+        # chin sensor turret sits back under the cockpit, clear of the nose
+        ball('ChinTurret', 0.17, (1.35, 0, z - 0.5), m=M['armorD']),
+        cyl('ChinGun', 0.035, 0.55, (1.68, 0, z - 0.54), (0, 90, 0), m=M['black'], seg=8),
+        ball('ChinLens', 0.06, (1.48, 0.11, z - 0.45), m=M['glow']),
         cyl('SkidL', 0.04, 2.0, (-0.1, 0.42, z - 0.7), (0, 90, 0), m=M['metal'], seg=8), cyl('SkidR', 0.04, 2.0, (-0.1, -0.42, z - 0.7), (0, 90, 0), m=M['metal'], seg=8),
         cyl('Emblem', 0.18, 0.02, (-0.6, 0, z + 0.56), m=M['white'] if fac != 'ashen' else M['bone'], seg=24),
     ]
