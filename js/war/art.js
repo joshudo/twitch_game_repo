@@ -11,13 +11,13 @@ window.BB = window.BB || {};
   const F = [
     { key: 'helios', name: 'HELIOS DIRECTORATE', short: 'HELIOS', tag: 'HEL', motto: 'Order through fire',
       color: '#ffa630', light: '#ffe2a6', armor: '#9a8e7e', armorD: '#4a433b', metal: '#3b3a37', cs: 'HX',
-      aliases: ['helios', 'amber', 'gold', 'orange', 'yellow', 'sun', 'h', '1'] },
+      aliases: ['helios', 'amber', 'gold', 'orange', 'yellow', 'sun', 'h', '1', 'dorado', 'oro', 'amarillo', 'naranja', 'sol', 'ambar'] },
     { key: 'cobalt', name: 'COBALT SYNOD', short: 'COBALT', tag: 'COB', motto: 'We are the signal',
       color: '#2fd4ff', light: '#b8f4ff', armor: '#45546b', armorD: '#1d2533', metal: '#2a3240', cs: 'C0',
-      aliases: ['cobalt', 'cyan', 'blue', 'teal', 'c', '2'] },
+      aliases: ['cobalt', 'cyan', 'blue', 'teal', 'c', '2', 'cobalto', 'azul', 'cian', 'celeste'] },
     { key: 'ashen', name: 'ASHEN REAVERS', short: 'ASHEN', tag: 'ASH', motto: 'Burn the old worlds',
       color: '#ff4b4b', light: '#ffb8a0', armor: '#6a4a40', armorD: '#2b1d1a', metal: '#3a2c28', cs: 'RV',
-      aliases: ['ashen', 'ash', 'red', 'crimson', 'reavers', 'reaver', 'r', '3'] },
+      aliases: ['ashen', 'ash', 'red', 'crimson', 'reavers', 'reaver', 'r', '3', 'rojo', 'ceniza', 'cenizas', 'carmesi', 'saqueadores'] },
   ];
   const VOID = '#b46bff', VOIDL = '#ead4ff', NEUTRAL = '#8b9aa8';
 

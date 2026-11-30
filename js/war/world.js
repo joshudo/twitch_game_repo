@@ -55,7 +55,7 @@
     const gates = nf === 3
       ? [{ x: 420, y: 520 }, { x: 4380, y: 520 }, { x: 2400, y: 2480 }]
       : [{ x: 300, y: 1400 }, { x: 4500, y: 1400 }];
-    const nodes = gates.map((g, f) => ({ x: g.x, y: g.y, gate: f, name: A.F[f].short + ' WARPGATE' }));
+    const nodes = gates.map((g, f) => ({ x: g.x, y: g.y, gate: f, name: BB.t ? BB.t('warpgate', { f: A.F[f].short }) : A.F[f].short + ' WARPGATE' }));
     // facilities on a jittered grid, kept away from warpgates
     const cols = 5, rows = 3, x0 = 900, x1 = 3900, y0 = 520, y1 = 2280;
     for (let c = 0; c < cols; c++) for (let w = 0; w < rows; w++) {

@@ -59,10 +59,10 @@
         cam.evalT = 0.5;
         const f = G.focus && G.focus.until > G.t ? G.focus : null;
         if (f) {
-          const near = nearestFacility(f.x, f.y), place = near ? near.name : 'OPEN GROUND';
+          const near = nearestFacility(f.x, f.y), place = near ? near.name : BB.t('open_ground');
           cam.tx = W.SX(f.x); cam.ty = W.SY(f.y) - 30 + LIFT / 1.4; cam.tz = 1.4; cam.dwell = 0;
           // events read "ORBITAL STRIKE · NEAR KESSLER ARRAY"; captures and fights just name the place
-          if (f.label && f.label !== place) { cam.label = `${f.label} · NEAR ${place}`; cam.battle = false; }
+          if (f.label && f.label !== place) { cam.label = BB.t('near', { a: f.label, b: place }); cam.battle = false; }
           else { cam.label = place; cam.battle = true; }
           cam.cell = Math.min(G.heat.length - 1, Math.floor(f.y / G.CELL) * G.HCOLS + Math.floor(f.x / G.CELL));
         } else {
@@ -76,7 +76,7 @@
             cam.tx = W.SX(fx0); cam.ty = W.SY(fy0) - 20 + LIFT / cam.tz;
             const p = nearestFacility(fx0, fy0);
             cam.battle = a.sum > 6;
-            cam.label = p ? p.name : 'OPEN GROUND';
+            cam.label = p ? p.name : BB.t('open_ground');
           } else { cam.tx = W.PW / 2; cam.ty = W.PH / 2; cam.tz = Math.max(fitZ, 0.55); cam.label = ''; cam.battle = false; }
         }
       }

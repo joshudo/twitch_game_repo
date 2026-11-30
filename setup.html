@@ -93,6 +93,9 @@
       <div><label>Announcer voice</label><select id="vf_voice" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select></div>
       <div><label>Radio chatter</label><select id="vf_comms" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select></div>
     </div>
+    <div class="row">
+      <div><label>Language / Idioma</label><select id="vf_lang" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="en">English</option><option value="es">Español</option><option value="both">Bilingual (English + Spanish commands)</option></select><small>Chat commands work in English and Spanish either way: <code>!join</code> / <code>!unirse</code>, <code>!push</code> / <code>!atacar</code>…</small></div>
+    </div>
     <h2>Support prices</h2>
     <div class="row">
       <div><label>Drop pod</label><input id="vf_tierPod" type="number" value="1"></div>
@@ -157,7 +160,7 @@
   const common = ['channel', 'se_token', 'bot_name', 'bot_token', 'replies'];
   const GAMES = {
     bb: { file: 'index.html', ids: ['lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'], demo: { demo: 1, lobby: 15 } },
-    vf: { file: 'war.html', ids: ['vf_factions', 'vf_briefing', 'vf_warTime', 'vf_scoreLimit', 'vf_fillBots', 'vf_volume', 'vf_voice', 'vf_comms', 'vf_tierPod', 'vf_tierOrbital', 'vf_tierWalker', 'vf_tierCapital', 'vf_bitsPerDollar', 'vf_subValue', 'vf_currency'], demo: { demo: 1, briefing: 15 } },
+    vf: { file: 'war.html', ids: ['vf_factions', 'vf_briefing', 'vf_warTime', 'vf_scoreLimit', 'vf_fillBots', 'vf_volume', 'vf_voice', 'vf_comms', 'vf_lang', 'vf_tierPod', 'vf_tierOrbital', 'vf_tierWalker', 'vf_tierCapital', 'vf_bitsPerDollar', 'vf_subValue', 'vf_currency'], demo: { demo: 1, briefing: 15 } },
   };
   const game = () => document.getElementById('game').value;
   const ids = () => common.concat(GAMES[game()].ids);

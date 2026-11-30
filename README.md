@@ -173,6 +173,16 @@ A darker, more serious mode in the style of classic sci-fi real-time strategy. V
 
 Plain chat from enlisted viewers shows up as **radio chatter** above their trooper and in the COMMS log.
 
+**Spanish / Español:** every command also works in Spanish, with or without accents: `!unirse` (`!unirse azul` / `rojo` / `dorado`), `!atacar` / `!defender`, `!ir b`, `!granada` `!adrenalina` `!escudo`, `!pesado` `!medico` `!francotirador` `!soldado`, and the bot's `!estadisticas` `!ranking` `!marcador` `!ayuda` (answered in Spanish). Pick the screen language in setup or with `&lang=`:
+
+| `lang` | Screens and bot |
+|---|---|
+| `en` (default) | English |
+| `es` | Everything on screen and in the bot in Spanish |
+| `both` | English screens, but the command card, briefing and bot help show English and Spanish side by side |
+
+The announcer voice stays English in every mode.
+
 **Support** (prices are set in setup; each tier includes the ones below it):
 
 | Tier | Effect |
@@ -230,6 +240,7 @@ war.html          VOIDFRONT (OBS browser source)
 war-brand.html    VOIDFRONT brand kit (exports to brand/voidfront/)
 war-scenes.html   VOIDFRONT animated OBS scenes
 js/war/config.js  defaults (URL-overridable)
+js/war/i18n.js    screen and bot text in English and Spanish (lang = en · es · both)
 js/war/art.js     factions, jointed troopers, tanks, gunships, walker, gates, facility buildings, rocks, emblems, logo, HUD, icons
 js/war/frames.js  faction-skinned console frames (Helios brass, Cobalt holo-glass, Ashen scrap iron), cached per size
 js/war/world.js   continent generator (facilities, lattice, plateaus, cliffs and ramps, rocks), oblique projection, pre-rendered terrain

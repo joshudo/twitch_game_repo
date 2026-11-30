@@ -31,6 +31,7 @@
   }, Math.max(1.6, cfg.botInterval) * 1000);
 
   const names = (list, max = 8) => list.slice(0, max).map(at).join(' ') + (list.length > max ? ` +${list.length - max} more` : '');
+  const T = (k, v) => BB.t(k, v), BOTH = BB.lang === 'both';
   const sides = () => G().side.map(s => `${F[s.f].short} ${s.score}`).join(' vs ');
 
   // ---------------- enlistment (batched per faction) ----------------
@@ -44,7 +45,8 @@
       const parts = Object.keys(by).map(f => `${names(by[f], 6)} → ${F[f].short}`);
       const help = now() - lastHelp > 90;
       if (help) lastHelp = now();
-      say(`🎖️ Enlisted: ${parts.join(' · ')}` + (help ? ' · Vote orders with !push !hold, focus a base with its letter (!a !b …) · load abilities with !grenade !stim !shield · pick a class with !heavy !medic !sniper' : ''), 1);
+      say(T('b_enlisted', { parts: parts.join(' · ') }) + (help ? T('b_help_tail') : ''), 1);
+      if (help && BOTH) say('🇪🇸' + BB.tes('b_help_tail').replace(/^ · /, ' '), 1);
       joins = []; joinTimer = null;
     }, 4000);
   });
@@ -52,27 +54,27 @@
   // ---------------- war flow ----------------
   BB.events.on('w:start', e => {
     if (level < 2) return;
-    say(`⚔️ WAR #${e.war} HAS BEGUN — ${G().side.map(s => `${F[s.f].short}: ${e.counts[s.f]} enlisted`).join(' · ')}. Late? !join now and you warp in at your HQ`, 1);
+    say(T('b_start', { n: e.war, counts: G().side.map(s => T('b_count', { f: F[s.f].short, n: e.counts[s.f] })).join(' · '), join: BB.cmd('join') }), 1);
   });
   let lastCap = -99;
   BB.events.on('w:capture', e => {
     if (level < 2 || now() - lastCap < 25) return;
     lastCap = now();
-    say(`🚩 ${F[e.f].short} secured ${e.name}${e.names.length ? ` (${names(e.names, 4)})` : ''} · ${sides()}`, 0);
+    say(T('b_secured', { f: F[e.f].short, p: e.name, who: e.names.length ? ` (${names(e.names, 4)})` : '', sides: sides() }), 0);
   });
   let lastHq = {};
   BB.events.on('w:hq', e => {
     if (level < 2 || now() - (lastHq[e.f] || -99) < 60) return;
     lastHq[e.f] = now();
-    say(`🚨 ${F[e.f].short} WARPGATE is under attack! ${F[e.f].short} troopers: !hold to pull back and defend`, 1);
+    say(T('b_gate', { f: F[e.f].short, hold: BB.cmd('hold') }), 1);
   });
   BB.events.on('w:end', r => {
     if (level < 1) return;
-    const why = r.reason === 'hq' ? `${F[r.fallen].short} warpgate destroyed` : r.reason === 'score' ? 'score limit reached' : r.reason === 'territory' ? 'continent locked' : r.reason === 'time' ? 'time expired' : 'ceasefire';
-    let msg = `🏆 ${F[r.winner].name} wins War #${r.war} (${why}) · ${r.scores.map((s, i) => `${F[i].short} ${s}`).join(' vs ')}`;
-    if (r.mvp) msg += ` · Top gun: ${at(r.mvp.name)} (${r.mvp.war.kills} kills)`;
-    if (r.capper) msg += ` · Objectives: ${at(r.capper.name)} (${r.capper.war.caps})`;
-    msg += ' · Next briefing soon — !join';
+    const why = r.reason === 'hq' ? T('b_why_hq', { f: F[r.fallen].short }) : r.reason === 'score' ? T('b_why_score') : r.reason === 'territory' ? T('b_why_territory') : r.reason === 'time' ? T('b_why_time') : T('b_why_ceasefire');
+    let msg = T('b_wins', { f: F[r.winner].name, n: r.war, why, scores: r.scores.map((s, i) => `${F[i].short} ${s}`).join(' vs ') });
+    if (r.mvp) msg += T('b_topgun', { n: at(r.mvp.name), k: r.mvp.war.kills });
+    if (r.capper) msg += T('b_obj', { n: at(r.capper.name), c: r.capper.war.caps });
+    msg += T('b_next', { join: BB.cmd('join') });
     say(msg, 3);
   });
 
@@ -84,17 +86,17 @@
     if (!thanksTimer) thanksTimer = setTimeout(() => {
       if (thanks.length === 1) {
         const t = thanks[0];
-        say(`💥 ${at(t.name)} — thank you for the ${t.src}! ${t.effects.join(' + ')} for ${F[t.f].short}${t.queued ? ' (deploys when the war starts)' : ''}`, 2);
+        say(T('b_thanks', { n: at(t.name), src: t.src, fx: t.effects.join(' + '), f: F[t.f].short, later: t.queued ? ' ' + T('deploys_later') : '' }), 2);
       } else {
         const uniq = [...new Set(thanks.map(t => t.name))], total = thanks.reduce((a, t) => a + (t.dollars || 0), 0);
-        say(`💥 HUGE thanks ${names(uniq, 15)} — ${thanks.length} support drops worth ${money(total)} just hit the battlefield!`, 2);
+        say(T('b_thanks_many', { n: names(uniq, 15), k: thanks.length, m: money(total) }), 2);
       }
       thanks = []; thanksTimer = null;
     }, 2500);
   });
   BB.events.on('raid', e => {
     if (level < 1) return;
-    say(`📡 Incoming raid from ${at(e.display)}! Type !join to enlist — your trooper warps onto the battlefield with your name on it`, 3);
+    say(T('b_raid', { n: at(e.display), join: BB.cmd('join') }), 3);
   });
 
   // ---------------- commands ----------------
@@ -109,22 +111,28 @@
   BB.events.on('message', m => {
     if (level < 1) return;
     const words = (m.text || '').trim().split(/\s+/), cmd = (words[0] || '').toLowerCase();
-    if (cmd === '!stats' || cmd === '!rank') {
+    const esAsk = BB.lang === 'es' || ['!estadisticas', '!rango', '!ranking', '!marcador', '!ayuda', '!guerra', '!comojugar'].includes(cmd);
+    const R = (k, v) => esAsk ? BB.tes(k, v) : BB.ten(k, v);   // reply in the language the viewer asked in
+    if (cmd === '!stats' || cmd === '!rank' || cmd === '!estadisticas' || cmd === '!rango') {
       if (!cool('stats', m.user, 3)) return;
       const who = (words[1] || m.user).replace(/^@/, '').toLowerCase(), s = G().stats[who];
-      if (!s) { say(`📊 ${who === m.user ? 'You have' : at(who) + ' has'} no service record yet — type !join to enlist`, 1, m.id); return; }
+      if (!s) { say(who === m.user ? R('b_norecord_you') : R('b_norecord', { n: at(who) }), 1, m.id); return; }
       const kd = (s.kills / Math.max(1, s.deaths)).toFixed(2);
-      say(`📊 ${at(s.name)}: ${s.wins}/${s.wars} wars won · ${s.kills} kills · K/D ${kd} · ${s.caps} captures`, 1, m.id);
-    } else if (cmd === '!top' || cmd === '!leaderboard') {
+      say(R('b_stats', { n: at(s.name), w: s.wins, wars: s.wars, k: s.kills, kd, c: s.caps }), 1, m.id);
+    } else if (cmd === '!top' || cmd === '!leaderboard' || cmd === '!ranking') {
       if (!cool('top', null, 30)) return;
       const top = G().topStats('kills', 5);
-      say(top.length ? '🎖️ Top soldiers: ' + top.map((s, i) => `${i + 1}. ${s.name} (${s.kills} kills, ${s.wins}W)`).join(' · ') : '🎖️ No service records yet — !join', 1, m.id);
-    } else if (cmd === '!score' || cmd === '!sides') {
+      say(top.length ? R('b_top', { list: top.map((s, i) => R('b_top_row', { i: i + 1, n: s.name, k: s.kills, w: s.wins })).join(' · ') }) : R('b_top_none'), 1, m.id);
+    } else if (cmd === '!score' || cmd === '!sides' || cmd === '!marcador') {
       if (!cool('score', null, 15)) return;
-      say(`📡 ${G().state === 'war' ? 'Live' : 'Last war'}: ${sides()} · ${G().side.map(s => `${F[s.f].short} ${G().units.filter(u => u.f === s.f && u.owner && u.kind === 'inf').length} enlisted`).join(' · ')}`, 1, m.id);
-    } else if (cmd === '!war' || cmd === '!howto' || cmd === '!voidfront') {
+      say(R('b_score', { when: G().state === 'war' ? R('b_live') : R('b_last'), sides: sides(), counts: G().side.map(s => R('b_enl', { f: F[s.f].short, n: G().units.filter(u => u.f === s.f && u.owner && u.kind === 'inf').length })).join(' · ') }), 1, m.id);
+    } else if (cmd === '!war' || cmd === '!howto' || cmd === '!voidfront' || cmd === '!guerra' || cmd === '!ayuda' || cmd === '!comojugar') {
       if (!cool('howto', null, 30)) return;
-      say(`⚔️ VOIDFRONT: !join (or !join ${F.slice(0, BB.cfg.factions).map(f => f.key).join(' / ')}) and your trooper fights for that side. Capture bases linked to your territory. Vote orders: !push !hold, focus a base by its letter (!a, !b, …). Load abilities: !grenade !stim !shield. Class: !heavy !medic !sniper. Support: ${money(cfg.tierPod)} drop pod · ${money(cfg.tierOrbital)} orbital strike · ${money(cfg.tierWalker)} walker · ${money(cfg.tierCapital)} capital barrage`, 1, m.id);
+      const hv = { keys: F.slice(0, BB.cfg.factions).map(f => f.key).join(' / '), p: money(cfg.tierPod), o: money(cfg.tierOrbital), w: money(cfg.tierWalker), c: money(cfg.tierCapital) };
+      // Spanish askers (!ayuda, !guerra, !comojugar) get the Spanish help; bilingual mode sends both
+      const es = BB.lang === 'es' || ['!ayuda', '!guerra', '!comojugar'].includes(cmd);
+      say(es ? BB.tes('b_howto', hv) : BB.ten('b_howto', hv), 1, m.id);
+      if (BOTH && !es) say(BB.tes('b_howto', hv), 1);
     }
   });
 })();

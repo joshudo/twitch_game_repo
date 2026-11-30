@@ -22,9 +22,17 @@
     air:     { hp: 650, speed: 220, range: 480, sight: 600, dmg: 36, splash: 70, cd: 1.3, acc: 0.85, r: 120, rocket: 1, mg: { dmg: 6, cd: 0.1, range: 300 } },
   };
   const VEH = { tank: 1, air: 1, walker: 1 };
-  const CLASS_ALIAS = { trooper: 'trooper', rifle: 'trooper', rifleman: 'trooper', soldier: 'trooper', heavy: 'heavy', rocket: 'heavy', rockets: 'heavy', medic: 'medic', heal: 'medic', healer: 'medic', doc: 'medic', sniper: 'sniper', snipe: 'sniper', marksman: 'sniper' };
-  const ORDER_ALIAS = { push: 'push', attack: 'push', advance: 'push', charge: 'push', assault: 'push', hold: 'hold', defend: 'hold', def: 'hold', fortify: 'hold', dig: 'hold' };
-  const ABIL_ALIAS = { grenade: 'grenade', nade: 'grenade', frag: 'grenade', g: 'grenade', stim: 'stim', adrenaline: 'stim', rage: 'stim', shield: 'shield', sh: 'shield', barrier: 'shield', bubble: 'shield' };
+  const CLASS_ALIAS = { trooper: 'trooper', rifle: 'trooper', rifleman: 'trooper', soldier: 'trooper', heavy: 'heavy', rocket: 'heavy', rockets: 'heavy', medic: 'medic', heal: 'medic', healer: 'medic', doc: 'medic', sniper: 'sniper', snipe: 'sniper', marksman: 'sniper',
+    // Spanish
+    soldado: 'trooper', fusilero: 'trooper', pesado: 'heavy', cohete: 'heavy', cohetes: 'heavy', artillero: 'heavy', medico: 'medic', curar: 'medic', sanitario: 'medic', enfermero: 'medic',
+    francotirador: 'sniper', franco: 'sniper', tirador: 'sniper' };
+  const ORDER_ALIAS = { push: 'push', attack: 'push', advance: 'push', charge: 'push', assault: 'push', hold: 'hold', defend: 'hold', def: 'hold', fortify: 'hold', dig: 'hold',
+    atacar: 'push', ataque: 'push', avanzar: 'push', avance: 'push', cargar: 'push', asalto: 'push', defender: 'hold', defensa: 'hold', resistir: 'hold', aguantar: 'hold', fortificar: 'hold' };
+  const ABIL_ALIAS = { grenade: 'grenade', nade: 'grenade', frag: 'grenade', g: 'grenade', stim: 'stim', adrenaline: 'stim', rage: 'stim', shield: 'shield', sh: 'shield', barrier: 'shield', bubble: 'shield',
+    granada: 'grenade', adrenalina: 'stim', estimulante: 'stim', furia: 'stim', escudo: 'shield', barrera: 'shield' };
+  const JOIN = new Set(['join', 'enlist', 'play', 'unirse', 'unir', 'unirme', 'entrar', 'jugar', 'alistarse', 'alistarme', 'alistar']);
+  const FOCUS = new Set(['focus', 'go', 'ir', 'base', 'enfocar']);
+  const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // médico → medico
   const WEAPON_COL = ['#ffc46a', '#5fe8ff', '#ff7a5a'];
   const HQ_HP = 12000, HQ_R = 180, POINT_R = 150, CAP_RATE = 0.12, SCORE_TICK = 4, RESPAWN = 6, VOTE_WINDOW = 45;
   const CELL = 300, HCOLS = Math.ceil(W.WW / CELL), HROWS = Math.ceil(W.WH / CELL);
@@ -148,7 +156,7 @@
   const humans = f => G.units.filter(u => u.owner && u.kind === 'inf' && u.f === f).length;
   function parseFaction(word) {
     if (!word) return -1;
-    word = String(word).toLowerCase().replace(/[^a-z0-9]/g, '');
+    word = String(word).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
     for (let f = 0; f < NF; f++) if (F[f].aliases.includes(word)) return f;
     return -1;
   }
@@ -217,19 +225,19 @@
       return;
     }
     const words = text.slice(text.indexOf('!', bang) + 1).trim().split(/\s+/);
-    const cmd = (words[0] || '').toLowerCase(), arg = (words[1] || '').toLowerCase().replace(/^@/, '');
+    const cmd = plain((words[0] || '').toLowerCase()), arg = plain((words[1] || '').toLowerCase().replace(/^@/, ''));
     if ((cmd === 'vf' || cmd === 'voidfront') && m.mod) return modCommand(arg);
     const letterIdx = l => G.points.findIndex(p => p.letter === l.toUpperCase());
     const isPoint = /^[a-t]$/.test(cmd) && letterIdx(cmd) >= 0;
-    const isClass = CLASS_ALIAS[cmd] || (cmd === 'class' && CLASS_ALIAS[arg]);
-    const game = cmd === 'join' || cmd === 'enlist' || cmd === 'play' || ORDER_ALIAS[cmd] || ABIL_ALIAS[cmd] || isPoint || isClass || cmd === 'focus' || cmd === 'go';
+    const isClass = CLASS_ALIAS[cmd] || ((cmd === 'class' || cmd === 'clase') && CLASS_ALIAS[arg]);
+    const game = JOIN.has(cmd) || ORDER_ALIAS[cmd] || ABIL_ALIAS[cmd] || isPoint || isClass || FOCUS.has(cmd);
     if (!game) return;
-    if (!r) r = enlist(m, cmd === 'join' || cmd === 'enlist' || cmd === 'play' ? parseFaction(arg) : -1);
-    else if (cmd === 'join' || cmd === 'enlist' || cmd === 'play') { enlist(m, parseFaction(arg)); return; }
+    if (!r) r = enlist(m, JOIN.has(cmd) ? parseFaction(arg) : -1);
+    else if (JOIN.has(cmd)) { enlist(m, parseFaction(arg)); return; }
     if (!r) return;
     const t = now();
     if (ORDER_ALIAS[cmd]) { G.side[r.f].votes.set(r.user, { o: ORDER_ALIAS[cmd], t }); ack(r, ORDER_ALIAS[cmd]); return; }
-    if (isPoint || ((cmd === 'focus' || cmd === 'go') && /^[a-t]$/.test(arg))) {
+    if (isPoint || (FOCUS.has(cmd) && /^[a-t]$/.test(arg))) {
       const pi = letterIdx(isPoint ? cmd : arg);
       if (pi >= 0) { G.side[r.f].fvotes.set(r.user, { p: pi, t }); ack(r, 'focus'); }
       return;
@@ -288,7 +296,7 @@
       fx.groundFire(t.x, t.y, t.kind === 'walker' ? 55 : 45, 14);
       for (let k = 0; k < 4; k++) setTimeout(() => { fx.pop(t.x + R(-40, 40), t.y + R(-30, 30), 0.6); sfx.boom(0.4, t.x, t.y); }, 300 + k * 350 + Math.random() * 200); // ammo cooking off
       sfx.boom(2, t.x, t.y);
-      if (t.kind === 'walker') G.announce('WALKER DESTROYED', t.name, F[t.f].color, { voice: ['walker_down'] });
+      if (t.kind === 'walker') G.announce(BB.t('c_walker_down'), t.name, F[t.f].color, { voice: ['walker_down'] });
       if (fx.ground) W.scorch(fx.ground, t.x, t.y, 60, 0.8);
       G.focusOn(t.x, t.y, 2, 3);
     } else {
@@ -301,7 +309,7 @@
       src.owner.war.kills++; stat(src.owner).kills++;
       if (src.kind !== undefined) {
         src.streak = (src.streak || 0) + 1;
-        if ([3, 5, 8, 12, 20].includes(src.streak)) { G.announce(`${src.streak} KILL STREAK`, src.owner.name, F[src.f].color, { dur: 2, voice: ['streak' + src.streak] }); G.focusOn(src.x, src.y, 1, 4); }
+        if ([3, 5, 8, 12, 20].includes(src.streak)) { G.announce(BB.t('c_streak', { n: src.streak }), src.owner.name, F[src.f].color, { dur: 2, voice: ['streak' + src.streak] }); G.focusOn(src.x, src.y, 1, 4); }
       }
     }
     if (t.owner) { t.owner.war.deaths++; stat(t.owner).deaths++; t.streak = 0; }
@@ -315,7 +323,7 @@
     if (!h.alive || G.state !== 'war') return;
     h.hp -= amt; h.flash = 1; h.threatT = 4; hot(h.x, h.y, 1);
     if (G.t - h.alarmT > 25 && h.hp < h.max * 0.97) {
-      h.alarmT = G.t; G.announce(`${F[h.f].short} WARPGATE UNDER ATTACK`, '', F[h.f].color, { speak: `${F[h.f].short} warpgate under attack`, voice: ['f_' + F[h.f].key, 'gate_attack'] }); sfx.alarm();
+      h.alarmT = G.t; G.announce(BB.t('c_gate', { f: F[h.f].short }), '', F[h.f].color, { speak: `${F[h.f].short} warpgate under attack`, voice: ['f_' + F[h.f].key, 'gate_attack'] }); sfx.alarm();
       G.focusOn(h.x, h.y, 3, 6, `${F[h.f].short} WARPGATE`);
       BB.events.emit('w:hq', { f: h.f, hp: h.hp / h.max });
     }
@@ -892,7 +900,7 @@
         p.capF = f; p.prog += rate;
         if (p.prog >= 1) {
           p.prog = 1; const was = p.owner; p.owner = f;
-          G.announce(`${p.name} SECURED`, F[f].name, F[f].color, { speak: `${F[f].short} has secured ${p.name.toLowerCase()}`, voice: ['f_' + F[f].key, 'has_secured', baseVoice(p)] });
+          G.announce(BB.t('c_secured', { p: p.name }), F[f].name, F[f].color, { speak: `${F[f].short} has secured ${p.name.toLowerCase()}`, voice: ['f_' + F[f].key, 'has_secured', baseVoice(p)] });
           sfx.capture();
           G.focusOn(p.x, p.y, 2, 4, p.name);
           const names = [];
@@ -904,7 +912,7 @@
         p.prog -= rate * 1.2;
         if (p.prog <= 0) {
           p.prog = 0;
-          if (p.owner >= 0) { G.announce(`${p.name} LOST`, F[p.owner].name, '#ff6a6a', { voice: [baseVoice(p), 'has_fallen'] }); sfx.lost(); }
+          if (p.owner >= 0) { G.announce(BB.t('c_lost', { p: p.name }), F[p.owner].name, '#ff6a6a', { voice: [baseVoice(p), 'has_fallen'] }); sfx.lost(); }
           p.owner = -1; p.capF = f;
         }
       }
@@ -962,7 +970,7 @@
             u.inPod = false; u.alive = true; u.deadT = 0; u.hp = u.maxHp; u.x = p.x + Math.cos(a) * (big ? 0 : 34); u.y = p.y + Math.sin(a) * (big ? 0 : 26);
             u.shieldHp = big ? 0 : 60; u.shieldT = 4; u.thinkT = 0;
           });
-          if (big) G.announce('ASSAULT WALKER DEPLOYED', p.r ? `piloted by ${p.r.name}` : '', F[p.f].color, { speak: 'Assault walker deployed', voice: ['walker_deployed'] });
+          if (big) G.announce(BB.t('c_walker'), p.r ? BB.t('c_piloted', { n: p.r.name }) : '', F[p.f].color, { speak: 'Assault walker deployed', voice: ['walker_deployed'] });
         }
       } else {
         p.open = Math.min(1, p.t * 3);
@@ -981,7 +989,7 @@
       at = best ? { x: best.x, y: best.y } : (() => { const h = enemyHQs(f)[0] || G.points[0]; return { x: h.x, y: h.y }; })();
     }
     G.strikes.push({ x: at.x, y: at.y, t: 0, delay: power >= 1 ? 2.2 : 0.7, f, src, rad: 150 * Math.sqrt(power), dmg: 260 * power, big: power >= 1 });
-    if (power >= 1) { sfx.charge(at.x, at.y); G.focusOn(at.x, at.y, 5, 4.5, 'ORBITAL STRIKE'); sfx.say('Orbital strike inbound', ['orbital']); }
+    if (power >= 1) { sfx.charge(at.x, at.y); G.focusOn(at.x, at.y, 5, 4.5, BB.t('fx_orbital')); sfx.say('Orbital strike inbound', ['orbital']); }
   }
   function updateStrikes(dt) {
     for (let i = G.strikes.length - 1; i >= 0; i--) {
@@ -1014,8 +1022,8 @@
     }
     G.barrages.push({ f, src, t: 0, dur: 8, targets, fired: 0 });
     G.side[f].score += 25;
-    if (c) G.focusOn(c.x, c.y, 6, 7, 'CAPITAL BARRAGE');
-    G.announce('CAPITAL SHIP IN ORBIT', `barrage authorized by ${src.name}`, F[f].color, { big: true, dur: 3.5, speak: 'Capital ship in orbit. Barrage incoming.', voice: ['capital'] });
+    if (c) G.focusOn(c.x, c.y, 6, 7, BB.t('fx_capital'));
+    G.announce(BB.t('c_capital'), BB.t('c_authorized', { n: src.name }), F[f].color, { big: true, dur: 3.5, speak: 'Capital ship in orbit. Barrage incoming.', voice: ['capital'] });
     sfx.capital();
   }
   function updateBarrages(dt) {
@@ -1028,17 +1036,17 @@
 
   G.support = function (info, dollars, src) {
     let r = G.roster.get(info.user);
-    if (!r) r = enlist(info, parseFaction(((info.text || '').match(/!join\s+(\w+)/i) || [])[1]));
+    if (!r) r = enlist(info, parseFaction(((info.text || '').match(/!(?:join|unirse|unir|unirme|alistarse)\s+(\w+)/i) || [])[1]));
     const f = r ? r.f : smallest();
     const who = { f, name: r ? r.name : info.display, owner: r || null };
     const effects = [];
     const go = fn => { if (G.state === 'war') fn(); else G.queue.push(fn); };
-    if (info.sub && r) { r.vet = Math.min(3, Math.max(r.vet + 1, 1)); if (r.unit) setClass(r.unit, r.unit.cls); effects.push('VETERAN RANK'); }
-    if (dollars < cfg.tierPod) { if (r) for (const k in r.charges) r.charges[k] = Math.min(3, r.charges[k] + 1); effects.push('SUPPLY DROP'); }
-    if (dollars >= cfg.tierPod) { const n = dollars >= cfg.tierWalker ? 3 : 2; go(() => dropPod(r, f, n)); effects.push('DROP POD'); }
-    if (dollars >= cfg.tierOrbital) { go(() => orbital(f, who)); effects.push('ORBITAL STRIKE'); }
-    if (dollars >= cfg.tierWalker) { go(() => dropPod(r, f, 0, 'walker')); effects.push('ASSAULT WALKER'); }
-    if (dollars >= cfg.tierCapital) { go(() => capital(f, who)); effects.push('CAPITAL BARRAGE'); }
+    if (info.sub && r) { r.vet = Math.min(3, Math.max(r.vet + 1, 1)); if (r.unit) setClass(r.unit, r.unit.cls); effects.push(BB.t('fx_veteran')); }
+    if (dollars < cfg.tierPod) { if (r) for (const k in r.charges) r.charges[k] = Math.min(3, r.charges[k] + 1); effects.push(BB.t('fx_supply')); }
+    if (dollars >= cfg.tierPod) { const n = dollars >= cfg.tierWalker ? 3 : 2; go(() => dropPod(r, f, n)); effects.push(BB.t('fx_pod')); }
+    if (dollars >= cfg.tierOrbital) { go(() => orbital(f, who)); effects.push(BB.t('fx_orbital')); }
+    if (dollars >= cfg.tierWalker) { go(() => dropPod(r, f, 0, 'walker')); effects.push(BB.t('fx_walker')); }
+    if (dollars >= cfg.tierCapital) { go(() => capital(f, who)); effects.push(BB.t('fx_capital')); }
     if (r) { r.war.given += dollars; stat(r).given += dollars; saveStats(); }
     G.banners.push({ name: info.display, f, src, effects, t: 0, dur: 5 + Math.min(3, dollars * 0.25), big: dollars >= cfg.tierWalker, queued: G.state !== 'war' });
     if (G.banners.length > 4) G.banners.shift();
@@ -1067,7 +1075,7 @@
   function startWar() {
     G.state = 'war'; G.timer = cfg.warTime; G.t0 = G.t;
     for (const u of G.units) { u.alive = true; u.thinkT = Math.random() * 0.4; u.goal = pickGoal(u); }
-    G.announce('ENGAGE', `WAR #${G.warNo} HAS BEGUN`, '#e8f6ff', { big: true, dur: 3, speak: 'Engage!', voice: ['engage'] });
+    G.announce(BB.t('c_engage'), BB.t('c_begun', { n: G.warNo }), '#e8f6ff', { big: true, dur: 3, speak: 'Engage!', voice: ['engage'] });
     sfx.horn();
     const q = G.queue.splice(0); q.forEach((fn, i) => setTimeout(fn, 2500 + i * 900));
     const counts = G.side.map(s => humans(s.f));
@@ -1084,8 +1092,8 @@
       territory: G.side.map(s => G.points.filter(p => p.owner === s.f).length), facilities: G.points.length,
       mvp: best('kills'), capper: best('caps'), backer: best('given'), players: rs.length };
     const w = F[winner];
-    const why = reason === 'hq' ? `${F[fallen].short} WARPGATE DESTROYED` : reason === 'score' ? 'SCORE LIMIT REACHED' : reason === 'territory' ? 'CONTINENT LOCKED' : 'TIME EXPIRED';
-    G.announce(`${w.short} VICTORIOUS`, why, w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious`, voice: ['fn_' + w.key, 'is_victorious'] });
+    const why = reason === 'hq' ? BB.t('why_hq', { f: F[fallen].short }) : reason === 'score' ? BB.t('why_score') : reason === 'territory' ? BB.t('why_territory') : BB.t('why_time');
+    G.announce(BB.t('c_victorious', { f: w.short }), why, w.color, { big: true, dur: 4, speak: `${w.name.toLowerCase()} is victorious`, voice: ['fn_' + w.key, 'is_victorious'] });
     sfx.victory();
     BB.events.emit('w:end', G.result);
     G.warNo++;
@@ -1122,7 +1130,7 @@
         if (lock >= 0) endWar(lock, 'territory');
         else if (top[0].score >= cfg.scoreLimit) endWar(top[0].f, 'score');
         else if (G.timer <= 0) endWar(top[0].f, 'time');
-        else if (G.timer < 30 && G.timer + dt >= 30) { G.announce('30 SECONDS REMAIN', '', '#ffd27a', { speak: 'Thirty seconds remain', voice: ['thirty'] }); sfx.alarm(); }
+        else if (G.timer < 30 && G.timer + dt >= 30) { G.announce(BB.t('c_thirty'), '', '#ffd27a', { speak: 'Thirty seconds remain', voice: ['thirty'] }); sfx.alarm(); }
       }
     } else {
       G.timer -= dt;

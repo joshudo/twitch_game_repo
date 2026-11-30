@@ -6,6 +6,7 @@
   const VW = 1920, VH = 1080, US = 1.32; // unit draw scale in pixel space
   const VEH = { tank: 1, air: 1, walker: 1 };
   const SP = BB.sprites;
+  const T = BB.t, LANG = BB.lang;   // screen language (js/war/i18n.js)
 
   const ground = document.createElement('canvas');
   const mini = document.createElement('canvas'); mini.width = 420; mini.height = Math.round(420 * (W.WH * TILT) / W.WW);
@@ -277,13 +278,13 @@
       g.fillStyle = col; g.fillRect(x - w / 2, y - 15, 4, 29);
       A.text(g, name, x, y, sz, '#eef6ff', { font: FT, weight: 800, spacing: 1 });
       if (p.capF >= 0 && p.prog > 0 && p.prog < 1) { g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - w / 2, y + 14, w, 5); g.fillStyle = F[p.capF].color; g.fillRect(x - w / 2, y + 14, w * p.prog, 5); }
-      if (p.locked) A.text(g, 'LINK REQUIRED', x, y + 30, 14, '#ff9a7a', { weight: 800, spacing: 1, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
-      else if (p.contested && z > 0.5) A.text(g, 'CONTESTED', x, y + 30, 14, Math.sin(G.t * 10) > 0 ? '#ffffff' : '#ffd27a', { weight: 800, spacing: 2, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
+      if (p.locked) A.text(g, T('link_required'), x, y + 30, 14, '#ff9a7a', { weight: 800, spacing: 1, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
+      else if (p.contested && z > 0.5) A.text(g, T('contested'), x, y + 30, 14, Math.sin(G.t * 10) > 0 ? '#ffffff' : '#ffd27a', { weight: 800, spacing: 2, stroke: 'rgba(0,0,0,0.85)', strokeW: 3 });
     }
     for (const s of G.side) {
       const [x, y] = scr(s.hq.x, s.hq.y, 210);
       if (!onScreen(x, y, 120)) continue;
-      A.text(g, F[s.f].short + ' WARPGATE', x, y - 14, 17, F[s.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
+      A.text(g, T('warpgate', { f: F[s.f].short }), x, y - 14, 17, F[s.f].light, { font: FT, spacing: 2, stroke: 'rgba(0,0,0,0.8)', strokeW: 3 });
       hpBar(g, x, y, 150, s.hq.hp / s.hq.max, 20, 5);
     }
     if (!close) return;
@@ -359,7 +360,7 @@
     for (const n of names) if (n.pri >= 2) placeName(n);
     radios.sort((a, b) => b.radio.t - a.radio.t).slice(0, 6).forEach(placeRadio);
     for (const n of names) if (n.pri < 2) placeName(n);
-    for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, 'IMPACT ' + Math.max(0, s.delay - s.t).toFixed(1), x, y + s.rad * TILT * cam.z + 22, 20, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
+    for (const s of G.strikes) if (!s.done && s.big) { const [x, y] = scr(s.x, s.y); A.text(g, T('impact', { s: Math.max(0, s.delay - s.t).toFixed(1) }), x, y + s.rad * TILT * cam.z + 22, 20, '#ff7070', { font: FT, glow: '#ff3030', blur: 8 }); }
   }
 
   // ---------------- HUD ----------------
@@ -370,13 +371,13 @@
     A.emblem(g, x + 50, y + 48, 58, f, { glow: true });
     A.text(g, fc.short, x + 92, y + 28, 22, fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
     const enlisted = G.units.filter(u => u.f === f && u.owner && u.kind === 'inf').length;
-    A.text(g, `${enlisted} ENLISTED · ${territory(f)}/${G.points.length} BASES · ${s.kills} KILLS`, x + 93, y + 52, 17, '#b4c3d0', { align: 'left', weight: 700, spacing: 1 });
-    const ord = s.focus >= 0 ? `${s.order === 'hold' ? 'HOLD' : 'TAKE'} ${G.points[s.focus].letter} · ${G.points[s.focus].name}` : s.order === 'hold' ? 'HOLD THE LINE' : 'PUSH THE LATTICE';
+    A.text(g, T('hud_stats', { n: enlisted, b: territory(f), t: G.points.length, k: s.kills }), x + 93, y + 52, 17, '#b4c3d0', { align: 'left', weight: 700, spacing: 1 });
+    const ord = s.focus >= 0 ? `${s.order === 'hold' ? T('hold') : T('take')} ${G.points[s.focus].letter} · ${G.points[s.focus].name}` : s.order === 'hold' ? T('hold_line') : T('push_lattice');
     const fresh = G.t - s.orderT < 2.5;
     if (fresh) { const ow = A.textW(g, '▸ ' + ord, 17, { weight: 700, spacing: 1 }); g.fillStyle = A.rgba(fc.color, 0.25 + 0.2 * Math.sin(G.t * 14)); g.fillRect(x + 88, y + 64, ow + 12, 21); }
     A.text(g, '▸ ' + ord, x + 93, y + 76, 17, fresh ? '#ffffff' : fc.light, { align: 'left', weight: 700, spacing: 1 });
     A.text(g, String(s.score), x + w - 18, y + 34, 40, '#ffffff', { align: 'right', font: FT, weight: 800, glow: fc.color, blur: 14 });
-    A.text(g, `OF ${cfg.scoreLimit} PTS`, x + w - 18, y + 68, 14, '#8fa3b2', { align: 'right', weight: 700, spacing: 1 });
+    A.text(g, T('of_pts', { n: cfg.scoreLimit }), x + w - 18, y + 68, 14, '#8fa3b2', { align: 'right', weight: 700, spacing: 1 });
     const bx = x + 14, bw = w - 28, by = y + h - 9, k = Math.min(1, s.score / cfg.scoreLimit);
     g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(bx, by, bw, 4);
     g.fillStyle = fc.color; g.fillRect(bx, by, bw * k, 4); A.glow(g, bx + bw * k, by + 2, 14, fc.color, 0.8);
@@ -384,7 +385,7 @@
   function timerPanel(g) {
     const w = 440, x = VW / 2 - w / 2, y = 8, h = 108;
     A.panel(g, x, y, w, h, { accent: '#9fd8ff' });
-    const label = G.state === 'briefing' ? 'BRIEFING' : G.state === 'war' ? `WAR ${G.warNo}` : 'DEBRIEF';
+    const label = G.state === 'briefing' ? T('st_briefing') : G.state === 'war' ? T('st_war', { n: G.warNo }) : T('st_debrief');
     A.text(g, label, VW / 2, y + 20, 14, '#8fb4cc', { font: FT, spacing: 4 });
     const hot = G.state === 'war' && G.timer < 30;
     A.text(g, mm(G.timer), VW / 2, y + 52, 40, hot ? '#ff6060' : '#eaf6ff', { font: FT, weight: 800, glow: hot ? '#ff2020' : '#4ab8ff', blur: 12 });
@@ -400,13 +401,13 @@
   }
   function locationBanner(g) {
     if (G.state !== 'war' || !cam.label || cam.mode === 'overview') return;
-    const txt = (cam.battle ? 'BATTLE FOR ' : '') + cam.label;
+    const txt = cam.battle ? T('battle_for', { p: cam.label }) : cam.label;
     const w = A.textW(g, txt, 19, { font: FT, weight: 800, spacing: 3 }) + 74, x = VW / 2 - w / 2, y = 124;
     g.fillStyle = 'rgba(6,10,14,0.78)'; g.fillRect(x, y, w, 34);
     g.strokeStyle = 'rgba(255,80,80,0.6)'; g.strokeRect(x + 0.5, y + 0.5, w - 1, 33);
     g.fillStyle = Math.sin(G.t * 5) > 0 ? '#ff4040' : '#701818'; A.ell(g, x + 21, y + 17, 6, 6); g.fill();
     A.text(g, txt, x + 38, y + 18, 19, '#ffe0d0', { align: 'left', font: FT, weight: 800, spacing: 3 });
-    if (cam.mode === 'manual') A.text(g, 'MANUAL CAMERA', VW / 2, y + 50, 13, '#8fb4cc', { font: FT, spacing: 3 });
+    if (cam.mode === 'manual') A.text(g, T('manual_cam'), VW / 2, y + 50, 13, '#8fb4cc', { font: FT, spacing: 3 });
   }
   function hudTop(g) {
     timerPanel(g);
@@ -435,7 +436,7 @@
     let y = 140;
     const list = G.comms.filter(c => G.t - c.t < 18).slice(-5);
     if (!list.length) return;
-    A.text(g, '◢ COMMS', 24, y - 14, 14, '#8199aa', { align: 'left', font: FT, spacing: 3 });
+    A.text(g, '◢ ' + T('comms'), 24, y - 14, 14, '#8199aa', { align: 'left', font: FT, spacing: 3 });
     for (const c of list) {
       const a = Math.min(1, (18 - (G.t - c.t)) / 2), col = c.f >= 0 ? F[c.f].color : '#8a96a0';
       g.save(); g.globalAlpha = a;
@@ -449,7 +450,7 @@
 
   function minimap(g) {
     const iw = mini.width, ih = mini.height, w = iw + 24, h = ih + 52, x = 16, y = VH - h - 16;
-    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12, title: 'CONTINENT', titleSize: 14 });
+    A.panel(g, x, y, w, h, { accent: '#9fd8ff', cut: 12, title: T('continent'), titleSize: 14 });
     const ix = x + 12, iy = y + 38;
     g.drawImage(mini, ix, iy);
     const P = (wx, wy) => [ix + wx / W.WW * iw, iy + wy / W.WH * ih];
@@ -484,13 +485,18 @@
 
   // command card: four core commands big enough to read on a phone, a rotating line for the extras, then the paid tiers
   const lastLetter = () => (W.LETTERS[Math.max(0, G.points.length - 1)] || 'o').toLowerCase();
-  const CORE = [['join', '!join', 'ENLIST'], ['push', '!push', 'ATTACK'], ['hold', '!hold', 'DEFEND'], ['focus', null, 'GO TO BASE']];
-  const EXTRA = [['CLASS', ['!heavy', '!medic', '!sniper'], 'heavy'], ['LOADOUT', ['!grenade', '!stim', '!shield'], 'grenade']];
-  const PAID = [['pod', 'tierPod', 'DROP POD'], ['orbital', 'tierOrbital', 'ORBITAL'], ['walker', 'tierWalker', 'WALKER'], ['capital', 'tierCapital', 'CAPITAL'], ['sub', 'sub', 'VETERAN']];
+  const L1 = LANG === 'es' ? 'es' : 'en', C = k => BB.cmdIn(L1, k);
+  const CORE = [['join', C('join'), LANG === 'both' ? BB.cmdIn('es', 'join') : T('lbl_join')], ['push', C('push'), LANG === 'both' ? BB.cmdIn('es', 'push') : T('lbl_push')],
+    ['hold', C('hold'), LANG === 'both' ? BB.cmdIn('es', 'hold') : T('lbl_hold')], ['focus', null, T('lbl_focus')]];
+  const row = (L, label, ks, ic) => [L === 'es' ? BB.tes(label) : BB.ten(label), ks.map(k => BB.cmdIn(L, k)), ic];
+  const EXTRA = LANG === 'both'
+    ? [row('en', 'class', ['heavy', 'medic', 'sniper'], 'heavy'), row('es', 'class', ['heavy', 'medic', 'sniper'], 'heavy'), row('en', 'loadout', ['grenade', 'stim', 'shield'], 'grenade'), row('es', 'loadout', ['grenade', 'stim', 'shield'], 'grenade')]
+    : [row(L1, 'class', ['heavy', 'medic', 'sniper'], 'heavy'), row(L1, 'loadout', ['grenade', 'stim', 'shield'], 'grenade')];
+  const PAID = [['pod', 'tierPod', T('pod')], ['orbital', 'tierOrbital', T('orbital')], ['walker', 'tierWalker', T('walker')], ['capital', 'tierCapital', T('capital')], ['sub', 'sub', T('veteran')]];
   const money = v => cfg.currency + v;
   function commandCard(g) {
     const w = 476, h = 250, x = VW - w - 16, y = VH - h - 16;
-    A.panel(g, x, y, w, h, { accent: '#ffd27a', title: 'TYPE IN CHAT', titleSize: 15 });
+    A.panel(g, x, y, w, h, { accent: '#ffd27a', title: T('type_in_chat'), titleSize: 15 });
     const gx = x + 14, inner = w - 28;
     // row 1: core commands
     let by = y + 40, bw = (inner - 3 * 5) / 4, bh = 66;
@@ -501,7 +507,8 @@
       A.icon(g, ic, bx + 18, by + 22, 22, '#9fe0ff');
       const c = cmd || `!a–!${lastLetter()}`, size = Math.min(21, 21 * (bw - 42) / Math.max(1, A.textW(g, c, 21, { weight: 800 })));
       A.text(g, c, bx + 36, by + 23, size, '#ffffff', { align: 'left', weight: 800 });
-      A.text(g, lbl, bx + bw / 2, by + bh - 14, 13, '#a9c2d4', { weight: 700, spacing: 1 });
+      const lc = LANG === 'both' && cmd ? '#ffd27a' : '#a9c2d4', ls = Math.min(LANG === 'both' && cmd ? 15 : 13, 13 * (bw - 8) / Math.max(1, A.textW(g, lbl, 13, { weight: 700, spacing: 1 })));
+      A.text(g, lbl, bx + bw / 2, by + bh - 14, ls, lc, { weight: 700, spacing: 1 });
     });
     // row 2: class / loadout, alternating every few seconds
     by += bh + 6;
@@ -510,7 +517,8 @@
     g.strokeStyle = '#4a6578'; g.strokeRect(gx + 0.5, by + 0.5, inner - 1, eh - 1);
     A.icon(g, ex[2], gx + 20, by + eh / 2, 20, '#9fe0ff');
     A.text(g, ex[0], gx + 38, by + eh / 2 + 1, 14, '#a9c2d4', { align: 'left', weight: 800, spacing: 2 });
-    A.text(g, ex[1].join('   '), gx + inner - 14, by + eh / 2 + 1, 20, '#ffffff', { align: 'right', weight: 800 });
+    const exs = ex[1].join('   '), exw = inner - 52 - A.textW(g, ex[0], 14, { weight: 800, spacing: 2 }) - 20;
+    A.text(g, exs, gx + inner - 14, by + eh / 2 + 1, Math.min(20, 20 * exw / Math.max(1, A.textW(g, exs, 20, { weight: 800 }))), '#ffffff', { align: 'right', weight: 800 });
     // row 3: paid support
     by += eh + 6; bw = (inner - 4 * 4) / 5; bh = h - (by - y) - 12;
     PAID.forEach(([ic, key, lbl], i) => {
@@ -554,7 +562,7 @@
       const fit = (s, size, o) => Math.min(size, size * (w - 110) / Math.max(1, A.textW(g, s, size, o)));
       const head = `${b.name.toUpperCase()}  ·  ${b.src.toUpperCase()}`;
       A.text(g, head, x + 88, y + 26, fit(head, b.big ? 24 : 20, { font: FT, weight: 800 }), '#ffe7a8', { align: 'left', font: FT, weight: 800, glow: '#ffb020', blur: 10 });
-      const line = (b.effects.join('  +  ') || 'SUPPORT RECEIVED') + (b.queued ? '  (deploys when the war starts)' : '');
+      const line = (b.effects.join('  +  ') || T('support_received')) + (b.queued ? '  ' + T('deploys_later') : '');
       A.text(g, line, x + 88, y + h - 24, fit(line, b.big ? 20 : 17, { weight: 700, spacing: 2 }), fc.light, { align: 'left', weight: 700, spacing: 2 });
       g.restore();
       y -= 10;
@@ -567,9 +575,9 @@
     const x = 476, w = VW - 16 - 476, h = 308, y = VH - 16 - h - (G.nf === 3 ? 108 : 0), cx = x + w / 2;
     const fitT = (s, size, max, o) => Math.min(size, size * max / Math.max(1, A.textW(g, s, size, o)));
     A.panel(g, x, y, w, h, { accent: '#9fd8ff', bottomAccent: true, top: 'rgba(30,38,48,0.985)', bottom: 'rgba(10,13,18,0.985)' });
-    A.text(g, `WAR ${G.warNo} · OPERATIONAL BRIEFING`, x + 28, y + 30, 24, '#eaf6ff', { align: 'left', font: FT, weight: 800, spacing: 4, glow: '#4ab8ff', blur: 12 });
+    A.text(g, T('brief_title', { n: G.warNo }), x + 28, y + 30, 24, '#eaf6ff', { align: 'left', font: FT, weight: 800, spacing: 4, glow: '#4ab8ff', blur: 12 });
     const humansN = [...G.roster.values()].filter(r => r.unit).length, waiting = humansN < cfg.minPlayers;
-    A.text(g, waiting ? 'AWAITING RECRUITS — TYPE !join IN CHAT' : `DEPLOYMENT IN ${mm(G.timer)}`, x + w - 28, y + 30, 22, waiting ? '#ffd27a' : '#ff8a6a', { align: 'right', font: FT, weight: 800, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
+    A.text(g, waiting ? T('awaiting', { join: BB.cmd('join') }) : T('deploy_in', { t: mm(G.timer) }), x + w - 28, y + 30, 22, waiting ? '#ffd27a' : '#ff8a6a', { align: 'right', font: FT, weight: 800, spacing: 3, alpha: 0.75 + 0.25 * Math.sin(G.t * 4) });
     const cw = (w - 40) / G.nf, top = y + 56, ch = 124;
     for (let f = 0; f < G.nf; f++) {
       const bx = x + 20 + f * cw, fc = F[f];
@@ -579,21 +587,30 @@
       const nm = G.nf >= 3 ? fc.short : fc.name;   // three cards are narrower: the short name leaves room for the join button
       A.text(g, nm, tx, top + 26, fitT(nm, 22, tw * 0.6, { font: FT, weight: 800, spacing: 2 }), fc.color, { align: 'left', font: FT, weight: 800, spacing: 2, glow: fc.color, blur: 10 });
       const list = [...G.roster.values()].filter(r => r.unit && r.f === f).sort((a, b) => b.lastSeen - a.lastSeen);
-      A.text(g, `${list.length} ENLISTED · ${territory(f)} BASES`, tx, top + 56, 18, '#eaf6ff', { align: 'left', weight: 800, spacing: 1 });
+      A.text(g, T('card_stats', { n: list.length, b: territory(f) }), tx, top + 56, 18, '#eaf6ff', { align: 'left', weight: 800, spacing: 1 });
       const names = list.slice(0, 5).map(r => r.name).join(' · ') + (list.length > 5 ? ` +${list.length - 5}` : '');
-      A.text(g, names || 'no recruits yet', tx, top + 88, fitT(names || '-', 17, tw, { weight: 600 }), fc.light, { align: 'left', weight: 600 });
-      const jc = `!join ${fc.key}`;
-      g.fillStyle = 'rgba(0,0,0,0.45)'; const jw = A.textW(g, jc, 24, { weight: 800 }) + 28; g.fillRect(bx + cw - 18 - jw, top + 10, jw, 36);
+      A.text(g, names || T('no_recruits'), tx, top + 88, fitT(names || '-', 17, tw, { weight: 600 }), fc.light, { align: 'left', weight: 600 });
+      const jc = `${BB.cmd('join')} ${fc.key}`, js = LANG === 'both' ? (G.nf >= 3 ? 17 : 21) : 24;
+      g.fillStyle = 'rgba(0,0,0,0.45)'; const jw = A.textW(g, jc, js, { weight: 800 }) + 28; g.fillRect(bx + cw - 18 - jw, top + 10, jw, 36);
       g.strokeStyle = fc.color; g.strokeRect(bx + cw - 18 - jw + 0.5, top + 10.5, jw - 1, 35);
-      A.text(g, jc, bx + cw - 18 - jw / 2, top + 29, 24, '#ffffff', { weight: 800 });
+      A.text(g, jc, bx + cw - 18 - jw / 2, top + 29, js, '#ffffff', { weight: 800 });
     }
     const ly = top + ch + 26, lw = w - 56;
-    const l1 = `CAPTURE BASES NEXT TO YOUR TERRITORY  ·  !push  !hold  ·  !a – !${lastLetter()} PICKS A BASE  ·  !heavy  !medic  !sniper  ·  !grenade  !stim  !shield`;
+    // bilingual mode: the rules in English and in Spanish, then the support line
+    const l1 = LANG === 'both' ? BB.ten('rules', { z: lastLetter() }) : T('rules', { z: lastLetter() });
     A.text(g, l1, cx, ly, fitT(l1, 19, lw, { weight: 700 }), '#dbe6ee', { weight: 700 });
-    const l2 = `SUPPORT YOUR SIDE:  ${money(cfg.tierPod)} DROP POD  ·  ${money(cfg.tierOrbital)} ORBITAL STRIKE  ·  ${money(cfg.tierWalker)} WALKER  ·  ${money(cfg.tierCapital)} CAPITAL BARRAGE  ·  bits & subs count too`;
-    A.text(g, l2, cx, ly + 32, fitT(l2, 19, lw, { weight: 700 }), '#ffd27a', { weight: 700 });
-    const l3 = `Win: hold ${Math.round(cfg.territoryWin * 100)}% of the continent, reach ${cfg.scoreLimit} points, or destroy the enemy warpgate.`;
-    A.text(g, l3, cx, ly + 62, 17, '#98abb9', { weight: 600 });
+    const sup = { p: money(cfg.tierPod), o: money(cfg.tierOrbital), w: money(cfg.tierWalker), c: money(cfg.tierCapital) };
+    if (LANG === 'both') {
+      const l1b = BB.tes('rules', { z: lastLetter() });
+      A.text(g, l1b, cx, ly + 30, fitT(l1b, 19, lw, { weight: 700 }), '#bfe6ff', { weight: 700 });
+      const l2 = BB.ten('support_line', sup);
+      A.text(g, l2, cx, ly + 60, fitT(l2, 18, lw, { weight: 700 }), '#ffd27a', { weight: 700 });
+    } else {
+      const l2 = T('support_line', sup);
+      A.text(g, l2, cx, ly + 32, fitT(l2, 19, lw, { weight: 700 }), '#ffd27a', { weight: 700 });
+      const l3 = T('win_line', { pct: Math.round(cfg.territoryWin * 100), pts: cfg.scoreLimit });
+      A.text(g, l3, cx, ly + 62, fitT(l3, 17, lw, { weight: 600 }), '#98abb9', { weight: 600 });
+    }
   }
   function debrief(g) {
     const r = G.result; if (!r) return;
@@ -602,11 +619,11 @@
     A.panel(g, x, y, w, h, { accent: fc.color, bottomAccent: true, alpha: 0.97, skin: r.winner, t: G.t });
     A.emblem(g, VW / 2, y + 110, 150, r.winner, { glow: true });
     A.text(g, fc.name, VW / 2, y + 220, 44, fc.color, { font: FT, weight: 900, spacing: 6, glow: fc.color, blur: 22 });
-    A.text(g, 'VICTORY', VW / 2, y + 268, 26, '#eaf6ff', { font: FT, weight: 800, spacing: 14 });
-    const why = r.reason === 'hq' ? `${F[r.fallen].short} WARPGATE DESTROYED` : r.reason === 'score' ? 'SCORE LIMIT REACHED' : r.reason === 'territory' ? 'CONTINENT LOCKED' : r.reason === 'time' ? 'HIGHEST SCORE WHEN TIME EXPIRED' : 'CEASEFIRE';
+    A.text(g, T('victory'), VW / 2, y + 268, 26, '#eaf6ff', { font: FT, weight: 800, spacing: 14 });
+    const why = r.reason === 'hq' ? T('why_hq', { f: F[r.fallen].short }) : r.reason === 'score' ? T('why_score') : r.reason === 'territory' ? T('why_territory') : r.reason === 'time' ? T('why_time') : T('why_ceasefire');
     A.text(g, why, VW / 2, y + 302, 16, '#9fb0bf', { weight: 700, spacing: 3 });
-    A.text(g, r.scores.map((s, i) => `${F[i].short} ${s} · ${r.territory[i]} BASES`).join('     '), VW / 2, y + 336, 20, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
-    const cards = [['TOP GUN', r.mvp, m => `${m.war.kills} KILLS`, 'trooper'], ['OBJECTIVES', r.capper, m => `${m.war.caps} CAPTURES`, 'focus'], ['WAR BACKER', r.backer, m => `${money(Math.round(m.war.given * 100) / 100)} SUPPORT`, 'sub']];
+    A.text(g, r.scores.map((s, i) => T('score_bases', { f: F[i].short, s, b: r.territory[i] })).join('     '), VW / 2, y + 336, 20, '#eaf6ff', { font: FT, weight: 700, spacing: 2 });
+    const cards = [[T('top_gun'), r.mvp, m => T('n_kills', { n: m.war.kills }), 'trooper'], [T('objectives'), r.capper, m => T('n_caps', { n: m.war.caps }), 'focus'], [T('backer'), r.backer, m => T('n_support', { m: money(Math.round(m.war.given * 100) / 100) }), 'sub']];
     const cw = 320, cx0 = VW / 2 - (cw * 3 + 40) / 2;
     cards.forEach(([title, m, line, ic], i) => {
       const cx = cx0 + i * (cw + 20), cy = y + 380;
@@ -614,9 +631,9 @@
       A.icon(g, ic, cx + 34, cy + 40, 28, '#ffd27a');
       A.text(g, title, cx + 62, cy + 34, 15, '#ffd27a', { align: 'left', font: FT, weight: 700, spacing: 3 });
       A.text(g, m ? m.name : '—', cx + cw / 2, cy + 74, 26, m ? F[m.f].light : '#56636e', { weight: 700 });
-      A.text(g, m ? line(m) : 'nobody yet', cx + cw / 2, cy + 104, 16, '#9fb0bf', { weight: 700, spacing: 2 });
+      A.text(g, m ? line(m) : T('nobody'), cx + cw / 2, cy + 104, 16, '#9fb0bf', { weight: 700, spacing: 2 });
     });
-    A.text(g, `NEXT BRIEFING IN ${Math.ceil(G.timer)}  ·  TYPE !join TO ENLIST`, VW / 2, y + h - 28, 18, '#eaf6ff', { font: FT, weight: 700, spacing: 3, alpha: 0.7 + 0.3 * Math.sin(G.t * 4) });
+    A.text(g, T('next_brief', { n: Math.ceil(G.timer), join: BB.cmd('join') }), VW / 2, y + h - 28, 18, '#eaf6ff', { font: FT, weight: 700, spacing: 3, alpha: 0.7 + 0.3 * Math.sin(G.t * 4) });
   }
 
   const bootT = performance.now();
