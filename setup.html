@@ -37,8 +37,9 @@
     <select id="game" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px">
       <option value="bb">Blob Brawl: cartoon battle royale, rounds of about 2 minutes</option>
       <option value="vf">VOIDFRONT: sci-fi faction war on a big continent, wars of about 6 to 10 minutes</option>
+      <option value="ll">LAST LANTERN: co-op night defence that works from 1 viewer up, runs of about 10 to 20 minutes</option>
     </select>
-    <small>Both games use the same channel, tips and chat bot settings. You can add both to OBS as separate sources.</small>
+    <small>All three games use the same channel, tips and chat bot settings. You can add each to OBS as its own source. <b>Small audience?</b> LAST LANTERN is built for it: one viewer is a full game.</small>
   </div>
 
   <div class="card">
@@ -54,7 +55,7 @@
 
   <div class="card">
     <h2 style="margin-top:0">Chat bot replies <span style="color:var(--muted);font-size:18px">(optional)</span></h2>
-    <small>Lets the game talk back in chat: join confirmations, round winners, thank-yous, <code>!stats</code>, <code>!top</code> and <code>!brawl</code>. Use a separate bot account (recommended), or your own channel account.</small>
+    <small>Lets the game talk back in chat: join confirmations, round winners, thank-yous, <code>!stats</code>, <code>!top</code> and the how-to command (<code>!brawl</code>, <code>!war</code>, <code>!lantern</code>). Use a separate bot account (recommended), or your own channel account.</small>
     <ol style="margin:10px 0 0 18px; color:var(--muted)">
       <li>Log in to Twitch <b>as the bot account</b>, then go to <a href="https://dev.twitch.tv/console/apps" target="_blank" style="color:var(--gold)">dev.twitch.tv/console/apps</a> → Register Your Application.</li>
       <li>OAuth Redirect URL: <code id="redirectUrl"></code> · Category: Chat Bot · Client type: Public. Copy the <b>Client ID</b> here.</li>
@@ -110,6 +111,34 @@
     </div>
   </div>
 
+  <div class="card ll-only" style="display:none">
+    <h2 style="margin-top:0">Night settings</h2>
+    <div class="row">
+      <div><label>Night length (sec)</label><input id="ll_nightTime" type="number" value="70"><small>how long monsters keep coming</small></div>
+      <div><label>Dawn vote (sec)</label><input id="ll_dawnTime" type="number" value="25"><small>ends early once everyone voted</small></div>
+      <div><label>First-night countdown</label><input id="ll_countdown" type="number" value="12"></div>
+      <div><label>Volume</label><input id="ll_volume" type="number" step="0.1" value="0.5"></div>
+    </div>
+    <div class="row">
+      <div><label>Language / Idioma</label><select id="ll_lang" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="en">English</option><option value="es">Español</option><option value="both">Bilingual (English + Spanish commands)</option></select><small><code>!join</code> / <code>!unirse</code> work either way</small></div>
+      <div><label>Speech bubbles</label><select id="ll_comms" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select><small>viewers' chat over their warden</small></div>
+      <div><label>Lantern Keeper</label><select id="ll_keeper" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid #4a3a70;background:#120a22;color:var(--ink);font-size:15px"><option value="1">On</option><option value="0">Off</option></select><small>an NPC who helps and holds the camp</small></div>
+      <div><label>Max wardens</label><input id="ll_maxHeroes" type="number" value="60"></div>
+    </div>
+    <h2>Support prices</h2>
+    <div class="row">
+      <div><label>Lamp oil</label><input id="ll_tierOil" type="number" value="1"></div>
+      <div><label>Sunflare</label><input id="ll_tierFlare" type="number" value="3"></div>
+      <div><label>Stone guardian</label><input id="ll_tierGolem" type="number" value="5"></div>
+      <div><label>Early dawn</label><input id="ll_tierDawn" type="number" value="10"></div>
+    </div>
+    <div class="row3">
+      <div><label>Bits per $1</label><input id="ll_bitsPerDollar" type="number" value="100"></div>
+      <div><label>Sub value ($)</label><input id="ll_subValue" type="number" value="5"></div>
+      <div><label>Currency symbol</label><input id="ll_currency" value="$"></div>
+    </div>
+  </div>
+
   <div class="card bb-only">
     <h2 style="margin-top:0">Round settings</h2>
     <div class="row">
@@ -153,6 +182,9 @@
     <li class="bb-only">To test, right-click the source → <b>Interact</b>, then press <code>J</code> join, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>H</code> hype, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
     <li class="vf-only" style="display:none">Moderators and you can type <code>!vf start</code> (skip the briefing), <code>!vf end</code> and <code>!vf reset</code> in chat.</li>
     <li class="vf-only" style="display:none">To test, right-click the source → <b>Interact</b>, then press <code>J</code> enlist, <code>1</code>–<code>4</code> each support tier, <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+    <li class="ll-only" style="display:none">Moderators and you can type <code>!ll start</code> (skip the countdown or the dawn vote) and <code>!ll reset</code> in chat.</li>
+    <li class="ll-only" style="display:none">To test, right-click the source → <b>Interact</b>, then press <code>J</code> join, <code>P</code> power, <code>1</code>–<code>4</code> each support tier (or a vote at dawn), <code>T</code> tip, <code>B</code> bits, <code>S</code> sub, <code>R</code> raid, <code>Enter</code> start, <code>Esc</code> reset.</li>
+    <li class="ll-only" style="display:none">The demo link plays a stream with 2 fake viewers. Try <code>lantern.html?demo=1</code> for one viewer or <code>?demo=20</code> for a busy one.</li>
     <li class="vf-only" style="display:none">Animated scenes: <code>war-scenes.html?scene=starting&amp;minutes=5</code>, <code>?scene=brb</code>, <code>?scene=ending&amp;winner=cobalt</code>.</li>
   </ol>
 </main>
@@ -160,11 +192,12 @@
   const common = ['channel', 'se_token', 'bot_name', 'bot_token', 'replies'];
   const GAMES = {
     bb: { file: 'index.html', ids: ['lobby', 'roundTime', 'fillBots', 'volume', 'tierRevive', 'tierMeteor', 'tierGiant', 'tierChaos', 'bitsPerDollar', 'subValue', 'currency'], demo: { demo: 1, lobby: 15 } },
+    ll: { file: 'lantern.html', ids: ['ll_nightTime', 'll_dawnTime', 'll_countdown', 'll_volume', 'll_lang', 'll_comms', 'll_keeper', 'll_maxHeroes', 'll_tierOil', 'll_tierFlare', 'll_tierGolem', 'll_tierDawn', 'll_bitsPerDollar', 'll_subValue', 'll_currency'], demo: { demo: 2, countdown: 6 } },
     vf: { file: 'war.html', ids: ['vf_factions', 'vf_briefing', 'vf_warTime', 'vf_scoreLimit', 'vf_fillBots', 'vf_volume', 'vf_voice', 'vf_comms', 'vf_lang', 'vf_tierPod', 'vf_tierOrbital', 'vf_tierWalker', 'vf_tierCapital', 'vf_bitsPerDollar', 'vf_subValue', 'vf_currency'], demo: { demo: 1, briefing: 15 } },
   };
   const game = () => document.getElementById('game').value;
   const ids = () => common.concat(GAMES[game()].ids);
-  const param = id => id.replace(/^vf_/, '');
+  const param = id => id.replace(/^(vf|ll)_/, '');
   document.getElementById('game').value = localStorage.getItem('bb.setup.game') || 'bb';
 
   // ---- Twitch OAuth (implicit grant) for the chat bot: token comes back in the URL #hash ----
@@ -204,7 +237,7 @@
     } catch (e) { $('botStatus').textContent = 'Could not verify the token: ' + e.message; }
   })();
   const defaults = {};
-  common.concat(GAMES.bb.ids, GAMES.vf.ids).forEach(id => defaults[id] = document.getElementById(id).value);
+  common.concat(GAMES.bb.ids, GAMES.vf.ids, GAMES.ll.ids).forEach(id => defaults[id] = document.getElementById(id).value);
   const folder = location.href.replace(/[#?].*$/, '').replace(/setup\.html$/, '').replace(/\/?$/, '/');
   const base = () => folder + GAMES[game()].file;
   function build(extra) {
@@ -219,6 +252,7 @@
     localStorage.setItem('bb.setup.game', game());
     document.querySelectorAll('.bb-only').forEach(e => e.style.display = game() === 'bb' ? '' : 'none');
     document.querySelectorAll('.vf-only').forEach(e => e.style.display = game() === 'vf' ? '' : 'none');
+    document.querySelectorAll('.ll-only').forEach(e => e.style.display = game() === 'll' ? '' : 'none');
     // the most common mistake: bot connected but no channel to join
     const ch = document.getElementById('channel');
     const missing = !ch.value.trim() && (document.getElementById('bot_token').value.trim() || document.getElementById('se_token').value.trim());

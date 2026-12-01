@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LAST LANTERN — co-op Twitch chat night defence</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Alegreya+Sans:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; }
+    body { display: flex; align-items: center; justify-content: center; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <!-- classic scripts (not modules) so the page also works from file:// in OBS -->
+  <script src="js/lantern/config.js"></script>
+  <script src="js/lantern/i18n.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/lantern/sfx.js"></script>
+  <script src="js/lantern/sim.js"></script>
+  <script src="js/lantern/render.js"></script>
+  <script src="js/lantern/bot.js"></script>
+  <script src="js/lantern/main.js"></script>
+</body>
+</html>
